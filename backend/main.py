@@ -33,7 +33,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
-from backend.database import init_db, list_runs, get_run, upsert_run
+from backend.database import init_db, list_runs, get_run, upsert_run, delete_run
 from backend.run_manager import (
     start_run,
     cancel_run,
@@ -182,6 +182,23 @@ def cancel(run_id: str) -> dict:
     return {"run_id": run_id, "status": "cancelling"}
 
 
+@app.delete("/runs/{run_id}")
+def delete(run_id: str) -> dict:
+    """Delete a run from history and remove its workspace files from disk."""
+    import shutil
+    # Remove from SQLite
+    removed_db = delete_run(run_id)
+    # Remove workspace/artifacts from disk
+    run_dir = RUNS_DIR / run_id
+    removed_disk = False
+    if run_dir.exists():
+        shutil.rmtree(run_dir, ignore_errors=True)
+        removed_disk = True
+    if not removed_db and not removed_disk:
+        raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
+    return {"run_id": run_id, "status": "deleted"}
+
+
 @app.post("/runs/{run_id}/approve")
 def approve(run_id: str, body: ApproveRequest) -> dict:
     """Resolve a human-in-the-loop approval gate that the pipeline is waiting on."""
@@ -209,6 +226,40 @@ def rollback_stage(run_id: str, body: RollbackRequest) -> dict:
             detail=f"Rollback failed: either run '{run_id}' not found, stage '{body.stage}' invalid, or no checkpoint exists for that stage.",
         )
     return {"run_id": run_id, "stage": body.stage.upper(), "status": "rolled_back"}
+
+
+@app.delete("/runs/{run_id}", status_code=200)
+def delete_run_endpoint(run_id: str) -> dict:
+    """
+    Delete a run from history.
+
+    Removes the SQLite record and the on-disk run directory (workspace,
+    artifacts, events). Safe to call on finished or failed runs; refuses
+    to delete an actively running run.
+    """
+    import shutil
+
+    # Refuse to delete an active run mid-flight
+    if get_active_run_id() == run_id:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Run '{run_id}' is currently active. Cancel it first.",
+        )
+
+    # Remove from SQLite
+    removed_from_db = delete_run(run_id)
+
+    # Remove the run directory from disk if it exists
+    run_dir = RUNS_DIR / run_id
+    removed_from_disk = False
+    if run_dir.exists():
+        shutil.rmtree(run_dir, ignore_errors=True)
+        removed_from_disk = True
+
+    if not removed_from_db and not removed_from_disk:
+        raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
+
+    return {"run_id": run_id, "status": "deleted"}
 
 
 # ---------------------------------------------------------------------------

@@ -4,9 +4,9 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { fetchRuns } from '../api/client';
+import { fetchRuns, deleteRun } from '../api/client';
 import { RunState } from '../types';
-import { RefreshCw, Download, Eye, CheckCircle2, XCircle, Ban, Loader2, Clock, Zap, DollarSign, Play } from 'lucide-react';
+import { RefreshCw, Download, Eye, CheckCircle2, XCircle, Ban, Loader2, Clock, Zap, DollarSign, Play, Trash2 } from 'lucide-react';
 
 interface HistoryViewProps {
   /** Called when the user clicks "View Run" for a finished run. */
@@ -52,6 +52,8 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onViewRun, onRerun, on
   const [runs, setRuns]     = useState<RunState[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError]   = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmId, setConfirmId]   = useState<string | null>(null);
 
   const load = () => {
     setLoading(true);
@@ -63,6 +65,19 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onViewRun, onRerun, on
   };
 
   useEffect(load, []);
+
+  const handleDelete = async (runId: string) => {
+    setDeletingId(runId);
+    setConfirmId(null);
+    try {
+      await deleteRun(runId);
+      setRuns((prev) => prev.filter((r) => r.run_id !== runId));
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -208,6 +223,36 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onViewRun, onRerun, on
                           title="Re-run this idea"
                         >
                           <RefreshCw className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+
+                      {/* Delete — first click shows confirm, second click deletes */}
+                      {confirmId === run.run_id ? (
+                        <span className="flex items-center gap-1">
+                          <button
+                            onClick={() => handleDelete(run.run_id)}
+                            disabled={deletingId === run.run_id}
+                            className="px-2 py-1 rounded-md text-[10px] font-semibold bg-rose-700 hover:bg-rose-600 text-white border border-rose-500 transition-colors disabled:opacity-50"
+                            title="Confirm delete"
+                          >
+                            {deletingId === run.run_id ? '…' : 'Yes'}
+                          </button>
+                          <button
+                            onClick={() => setConfirmId(null)}
+                            className="px-2 py-1 rounded-md text-[10px] font-semibold bg-gray-700 hover:bg-gray-600 text-gray-300 border border-gray-600 transition-colors"
+                            title="Cancel"
+                          >
+                            No
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          onClick={() => setConfirmId(run.run_id)}
+                          disabled={run.status === 'running'}
+                          className="p-1.5 rounded-md bg-rose-950/60 text-rose-400 hover:bg-rose-900 border border-rose-800/50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                          title={run.status === 'running' ? 'Cancel run before deleting' : 'Delete run'}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       )}
                     </div>

@@ -111,3 +111,11 @@ def list_runs() -> list[dict]:
             "SELECT * FROM runs ORDER BY created_at DESC"
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+def delete_run(run_id: str) -> bool:
+    """Delete a run from SQLite. Returns True if a row was removed."""
+    with _connect() as conn:
+        cur = conn.execute("DELETE FROM runs WHERE run_id = ?", (run_id,))
+        conn.commit()
+    return cur.rowcount > 0
