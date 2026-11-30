@@ -7,7 +7,7 @@ import { FactoryEvent, RunState, StartRunParams, EstimateResponse } from '../typ
 const API_BASE = ''; // Relies on Vite proxy or same-origin FastAPI serving
 
 export async function estimateTask(idea: string): Promise<EstimateResponse> {
-  const resp = await fetch(`${API_BASE}/estimate`, {
+  const resp = await fetch(`${API_BASE}/runs/estimate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ idea }),

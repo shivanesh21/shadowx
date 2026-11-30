@@ -135,6 +135,7 @@ def create_run(body: StartRunRequest) -> dict:
 
 
 @app.post("/estimate")
+@app.post("/runs/estimate")
 def get_task_estimate(body: EstimateRequest) -> dict:
     """Analyze idea and return completion time estimates for easy, medium, and hard."""
     from pipeline.estimator import estimate_task
