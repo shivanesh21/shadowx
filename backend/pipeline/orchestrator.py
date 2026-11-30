@@ -243,6 +243,7 @@ class Orchestrator:
         approval_gates: bool = False,
         budget: Optional[BudgetConfig] = None,
         approval_handler: Optional[Callable[[str, str, str], tuple[str, str]]] = None,
+        cancel_callback: Optional[Callable[[], bool]] = None,
     ) -> None:
         self.idea = idea
         self.run_id = run_id or f"run_{int(time.time())}"
@@ -253,6 +254,9 @@ class Orchestrator:
         self.approval_gates = approval_gates
         self.budget = budget or BudgetConfig()
         self.approval_handler = approval_handler
+        # Optional callable; returns True when the run should stop immediately.
+        # Called between every stage so cancellation takes effect within one stage boundary.
+        self.cancel_callback = cancel_callback
         self.start_time = time.time()
 
         if enable_cli_renderer:
@@ -1233,6 +1237,12 @@ class Orchestrator:
                         skipping = False
                     else:
                         continue
+
+                # Check cancellation before starting each stage.
+                if self.cancel_callback and self.cancel_callback():
+                    self.context.update_stage(Stage.CANCELLED)
+                    self.event_bus.emit(RunFinished(run_id=self.run_id, status="cancelled"))
+                    return False
 
                 # Run stage
                 success = stage_fn()

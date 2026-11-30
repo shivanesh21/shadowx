@@ -1,5 +1,5 @@
-import React from 'react';
-import { Cpu, Play, Clock, Zap, Activity, History, BarChart2, GitCompare } from 'lucide-react';
+import React, { useState } from 'react';
+import { Cpu, Play, Clock, Zap, Activity, History, BarChart2, GitCompare, XCircle } from 'lucide-react';
 import { RunState, ActiveView } from '../types';
 
 interface HeaderProps {
@@ -7,6 +7,7 @@ interface HeaderProps {
   onNavigate: (view: ActiveView) => void;
   runState: RunState | null;
   elapsedSeconds: number;
+  onCancel?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -14,7 +15,9 @@ export const Header: React.FC<HeaderProps> = ({
   onNavigate,
   runState,
   elapsedSeconds,
+  onCancel,
 }) => {
+  const [cancelling, setCancelling] = useState(false);
   const formatTime = (secs: number) => {
     const mins = Math.floor(secs / 60);
     const s = Math.floor(secs % 60);
@@ -175,6 +178,26 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="hidden lg:inline text-[11px] font-mono text-gray-500">
                 #{runState.run_id.slice(-8)}
               </span>
+
+              {/* Cancel button — only shown while the run is actively running */}
+              {runState.status === 'running' && onCancel && (
+                <button
+                  onClick={async () => {
+                    setCancelling(true);
+                    await onCancel();
+                    setCancelling(false);
+                  }}
+                  disabled={cancelling}
+                  title="Cancel this run"
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium
+                             bg-rose-950/80 text-rose-400 border border-rose-700/50
+                             hover:bg-rose-900/80 hover:text-rose-300 transition-colors
+                             disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <XCircle className="w-3.5 h-3.5" />
+                  {cancelling ? 'Cancelling…' : 'Cancel Run'}
+                </button>
+              )}
             </div>
           )}
         </div>

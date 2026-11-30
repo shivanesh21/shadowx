@@ -243,6 +243,12 @@ def _run_pipeline(
 
         approval_handler = _build_approval_handler(run_id) if gates else None
 
+        cancel_evt = _cancel_flags.get(run_id)
+
+        def _is_cancelled() -> bool:
+            """Return True when the API /cancel endpoint has signalled this run."""
+            return bool(cancel_evt and cancel_evt.is_set())
+
         orch = Orchestrator(
             idea=idea,
             run_id=run_id,
@@ -252,23 +258,9 @@ def _run_pipeline(
             approval_gates=gates,
             budget=budget,
             approval_handler=approval_handler,
+            cancel_callback=_is_cancelled,  # checked between every stage
         )
 
-        # Poll the cancel flag and abort the orchestrator if set.
-        # The orchestrator checks state.json each stage so updating stage
-        # to CANCELLED from outside is the cleanest signal.
-        cancel_evt = _cancel_flags.get(run_id)
-
-        def _maybe_cancel():
-            if cancel_evt and cancel_evt.is_set():
-                orch.context.update_stage(Stage.CANCELLED, {"reason": "API cancel"})
-                return True
-            return False
-
-        # Monkey-patch the check into the budget check since the orchestrator
-        # calls it at every stage entry.  Rather than patching internals we
-        # run the pipeline in the simplest way and rely on the existing
-        # CANCELLED path:
         orch.execute_pipeline()
         _sync_to_db(run_id, idea, start_time)
 
