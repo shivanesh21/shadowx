@@ -29,25 +29,46 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.prompt import Prompt
 
-from shadow.core.agent import Agent, AgentSpec, AgentResult
-from shadow.core.events import (
-    RunStarted,
-    StageStarted,
-    StageFinished,
-    RunFinished,
-    ErrorEvent,
-    LoopDetected,
-    TestResultEvent,
-    ApprovalRequested,
-    ApprovalResolved,
-)
-from shadow.core.event_bus import EventBus
-from shadow.core.llm import LLMProvider, GeminiProvider
-from shadow.tools.registry import ToolRegistry
-from shadow.tools.testing import run_tests
-from shadow.agent import build_provider, attach_cli_renderer, _load_env_file
-from pipeline.schemas import validate_requirements, validate_design, validate_test_report
-from pipeline.git_checkpoints import init_workspace_git, create_checkpoint, rollback_to_checkpoint
+try:
+    from backend.shadow.core.agent import Agent, AgentSpec, AgentResult
+    from backend.shadow.core.events import (
+        RunStarted,
+        StageStarted,
+        StageFinished,
+        RunFinished,
+        ErrorEvent,
+        LoopDetected,
+        TestResultEvent,
+        ApprovalRequested,
+        ApprovalResolved,
+    )
+    from backend.shadow.core.event_bus import EventBus
+    from backend.shadow.core.llm import LLMProvider, GeminiProvider
+    from backend.shadow.tools.registry import ToolRegistry
+    from backend.shadow.tools.testing import run_tests
+    from backend.shadow.agent import build_provider, attach_cli_renderer, _load_env_file
+    from backend.pipeline.schemas import validate_requirements, validate_design, validate_test_report
+    from backend.pipeline.git_checkpoints import init_workspace_git, create_checkpoint, rollback_to_checkpoint
+except ImportError:
+    from shadow.core.agent import Agent, AgentSpec, AgentResult
+    from shadow.core.events import (
+        RunStarted,
+        StageStarted,
+        StageFinished,
+        RunFinished,
+        ErrorEvent,
+        LoopDetected,
+        TestResultEvent,
+        ApprovalRequested,
+        ApprovalResolved,
+    )
+    from shadow.core.event_bus import EventBus
+    from shadow.core.llm import LLMProvider, GeminiProvider
+    from shadow.tools.registry import ToolRegistry
+    from shadow.tools.testing import run_tests
+    from shadow.agent import build_provider, attach_cli_renderer, _load_env_file
+    from pipeline.schemas import validate_requirements, validate_design, validate_test_report
+    from pipeline.git_checkpoints import init_workspace_git, create_checkpoint, rollback_to_checkpoint
 
 _load_env_file()
 
@@ -359,7 +380,10 @@ class Orchestrator:
         Configure per-agent model tier.
         Strictly locked to gemini-3.8-flash for all roles and tasks.
         """
-        from shadow.core.llm import FakeLLMProvider
+        try:
+            from backend.shadow.core.llm import FakeLLMProvider
+        except ImportError:
+            from shadow.core.llm import FakeLLMProvider
         if isinstance(self.llm, FakeLLMProvider):
             return None
 
