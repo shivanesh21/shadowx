@@ -654,7 +654,9 @@ def test_agent_repetitive_tool_call_guard():
     assert tool_called_count == 2
 
 
-def test_get_model_for_role(tmp_path: Path):
+def test_get_model_for_role(tmp_path: Path, monkeypatch):
+    for k in ["PRO_MODEL", "LITE_MODEL", "DOCS_MODEL", "DEFAULT_MODEL", "MODEL_NAME", "ANALYST_MODEL", "ARCHITECT_MODEL"]:
+        monkeypatch.delenv(k, raising=False)
     from shadow.core.llm import GeminiProvider
     # When using real provider or specifying GeminiProvider
     orch = Orchestrator(idea="Test models", base_dir=tmp_path, llm=GeminiProvider(api_key="mock_key"))

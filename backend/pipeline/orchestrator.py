@@ -354,10 +354,10 @@ class Orchestrator:
 
         role_l = role.lower()
         if role_l in ("architect", "debugger"):
-            return os.environ.get("PRO_MODEL", os.environ.get(f"{role.upper()}_MODEL", "gemini-2.5-pro"))
+            return os.environ.get("PRO_MODEL", os.environ.get(f"{role.upper()}_MODEL", os.environ.get("MODEL_NAME", "gemini-2.5-pro")))
         elif role_l in ("documenter", "docs"):
-            return os.environ.get("LITE_MODEL", os.environ.get("DOCS_MODEL", "gemini-2.5-flash-lite"))
-        return os.environ.get("DEFAULT_MODEL", os.environ.get(f"{role.upper()}_MODEL", "gemini-2.5-flash"))
+            return os.environ.get("LITE_MODEL", os.environ.get("DOCS_MODEL", os.environ.get("MODEL_NAME", "gemini-2.5-flash-lite")))
+        return os.environ.get("DEFAULT_MODEL", os.environ.get(f"{role.upper()}_MODEL", os.environ.get("MODEL_NAME", "gemini-2.5-flash")))
 
     # -----------------------------------------------------------------------
     # Stage 1: ANALYSIS
