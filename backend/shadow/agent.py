@@ -16,34 +16,19 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.markdown import Markdown
 
-try:
-    from backend.shadow.tools.registry import ToolRegistry
-    from backend.shadow.core.agent import Agent, AgentSpec, AgentResult
-    from backend.shadow.core.events import (
-        Event,
-        RunStarted,
-        AgentMessage,
-        ToolCallEvent,
-        ToolResultEvent,
-        FileChanged,
-        TestResultEvent,
-    )
-    from backend.shadow.core.event_bus import EventBus
-    from backend.shadow.core.llm import GeminiProvider, LLMProvider
-except ImportError:
-    from shadow.tools.registry import ToolRegistry
-    from shadow.core.agent import Agent, AgentSpec, AgentResult
-    from shadow.core.events import (
-        Event,
-        RunStarted,
-        AgentMessage,
-        ToolCallEvent,
-        ToolResultEvent,
-        FileChanged,
-        TestResultEvent,
-    )
-    from shadow.core.event_bus import EventBus
-    from shadow.core.llm import GeminiProvider, LLMProvider
+from shadow.tools.registry import ToolRegistry
+from shadow.core.agent import Agent, AgentSpec, AgentResult
+from shadow.core.events import (
+    Event,
+    RunStarted,
+    AgentMessage,
+    ToolCallEvent,
+    ToolResultEvent,
+    FileChanged,
+    TestResultEvent,
+)
+from shadow.core.event_bus import EventBus
+from shadow.core.llm import GeminiProvider, LLMProvider
 
 console = Console()
 

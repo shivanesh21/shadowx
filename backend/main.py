@@ -44,10 +44,7 @@ from backend.run_manager import (
     RUNS_DIR,
 )
 from backend.sse import event_stream
-try:
-    from backend.shadow.agent import _load_env_file
-except ImportError:
-    from shadow.agent import _load_env_file
+from shadow.agent import _load_env_file
 
 # Ensure .env is loaded on backend startup
 _load_env_file()
@@ -141,10 +138,7 @@ def create_run(body: StartRunRequest) -> dict:
 @app.post("/runs/estimate")
 def get_task_estimate(body: EstimateRequest) -> dict:
     """Analyze idea and return completion time estimates for easy, medium, and hard."""
-    try:
-        from backend.pipeline.estimator import estimate_task
-    except ImportError:
-        from pipeline.estimator import estimate_task
+    from pipeline.estimator import estimate_task
     # Instant heuristic evaluation without consuming API quota or waiting for network round-trips
     return estimate_task(idea=body.idea, llm=None)
 
