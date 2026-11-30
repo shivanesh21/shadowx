@@ -7,12 +7,20 @@ import subprocess
 from pathlib import Path
 import pytest
 
-from pipeline.orchestrator import (
-    Stage,
-    RunContext,
-    Orchestrator,
-)
-from shadow.core.llm import FakeLLMProvider, LLMResponse, FunctionCallData
+try:
+    from backend.pipeline.orchestrator import (
+        Stage,
+        RunContext,
+        Orchestrator,
+    )
+    from backend.shadow.core.llm import FakeLLMProvider, LLMResponse, FunctionCallData
+except ImportError:
+    from pipeline.orchestrator import (
+        Stage,
+        RunContext,
+        Orchestrator,
+    )
+    from shadow.core.llm import FakeLLMProvider, LLMResponse, FunctionCallData
 
 
 def test_run_context_initialization(tmp_path: Path):
@@ -614,8 +622,12 @@ def test_tester_debugger_loop_limit_reached(tmp_path: Path):
 
 def test_agent_repetitive_tool_call_guard():
     """Verify that calling the same tool 3 times consecutively with identical arguments triggers LoopDetected."""
-    from shadow.core.agent import Agent, AgentSpec
-    from shadow.core.event_bus import EventBus
+    try:
+        from backend.shadow.core.agent import Agent, AgentSpec
+        from backend.shadow.core.event_bus import EventBus
+    except ImportError:
+        from shadow.core.agent import Agent, AgentSpec
+        from shadow.core.event_bus import EventBus
 
     bus = EventBus()
     loops_detected = []
@@ -657,7 +669,10 @@ def test_agent_repetitive_tool_call_guard():
 def test_get_model_for_role(tmp_path: Path, monkeypatch):
     for k in ["PRO_MODEL", "LITE_MODEL", "DOCS_MODEL", "DEFAULT_MODEL", "MODEL_NAME", "ANALYST_MODEL", "ARCHITECT_MODEL"]:
         monkeypatch.delenv(k, raising=False)
-    from shadow.core.llm import GeminiProvider
+    try:
+        from backend.shadow.core.llm import GeminiProvider
+    except ImportError:
+        from shadow.core.llm import GeminiProvider
     # When using real provider or specifying GeminiProvider
     orch = Orchestrator(idea="Test models", base_dir=tmp_path, llm=GeminiProvider(api_key="mock_key"))
 
