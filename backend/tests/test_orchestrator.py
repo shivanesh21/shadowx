@@ -676,13 +676,13 @@ def test_get_model_for_role(tmp_path: Path, monkeypatch):
     # When using real provider or specifying GeminiProvider
     orch = Orchestrator(idea="Test models", base_dir=tmp_path, llm=GeminiProvider(api_key="mock_key"))
 
-    assert orch.get_model_for_role("Architect") == "gemini-2.5-pro"
-    assert orch.get_model_for_role("Debugger") == "gemini-2.5-pro"
-    assert orch.get_model_for_role("Documenter") == "gemini-2.5-flash-lite"
-    assert orch.get_model_for_role("Analyst") == "gemini-2.5-flash"
-    assert orch.get_model_for_role("Developer") == "gemini-2.5-flash"
-    assert orch.get_model_for_role("Tester") == "gemini-2.5-flash"
-    assert orch.get_model_for_role("Reviewer") == "gemini-2.5-flash"
+    assert orch.get_model_for_role("Architect") == "gemini-3.8-flash"
+    assert orch.get_model_for_role("Debugger") == "gemini-3.8-flash"
+    assert orch.get_model_for_role("Documenter") == "gemini-3.8-flash"
+    assert orch.get_model_for_role("Analyst") == "gemini-3.8-flash"
+    assert orch.get_model_for_role("Developer") == "gemini-3.8-flash"
+    assert orch.get_model_for_role("Tester") == "gemini-3.8-flash"
+    assert orch.get_model_for_role("Reviewer") == "gemini-3.8-flash"
 
 
 def test_run_context_cost_tracking(tmp_path: Path):

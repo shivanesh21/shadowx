@@ -57,7 +57,9 @@ Execution Rules:
 
 def _load_env_file() -> None:
     """Load key-value pairs from .env or ~/.shadow_env if present."""
-    candidate_paths = [Path(".env"), Path.home() / ".shadow_env"]
+    project_root_env = Path(__file__).resolve().parent.parent.parent / ".env"
+    backend_env = Path(__file__).resolve().parent.parent / ".env"
+    candidate_paths = [Path(".env"), project_root_env, backend_env, Path.home() / ".shadow_env"]
     for path in candidate_paths:
         if path.exists():
             try:
@@ -67,7 +69,7 @@ def _load_env_file() -> None:
                         k, v = line.split("=", 1)
                         k = k.strip()
                         v = v.strip().strip("'\"")
-                        if k and k not in os.environ:
+                        if k:
                             os.environ[k] = v
             except Exception:
                 pass

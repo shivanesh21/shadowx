@@ -45,9 +45,11 @@ from shadow.core.event_bus import EventBus
 from shadow.core.llm import LLMProvider, GeminiProvider
 from shadow.tools.registry import ToolRegistry
 from shadow.tools.testing import run_tests
-from shadow.agent import build_provider, attach_cli_renderer
+from shadow.agent import build_provider, attach_cli_renderer, _load_env_file
 from pipeline.schemas import validate_requirements, validate_design, validate_test_report
 from pipeline.git_checkpoints import init_workspace_git, create_checkpoint, rollback_to_checkpoint
+
+_load_env_file()
 
 console = Console()
 
@@ -365,10 +367,10 @@ class Orchestrator:
 
         role_l = role.lower()
         if role_l in ("architect", "debugger"):
-            return os.environ.get("PRO_MODEL", os.environ.get(f"{role.upper()}_MODEL", os.environ.get("MODEL_NAME", "gemini-2.5-pro")))
+            return os.environ.get("PRO_MODEL", os.environ.get(f"{role.upper()}_MODEL", os.environ.get("MODEL_NAME", "gemini-3.8-flash")))
         elif role_l in ("documenter", "docs"):
-            return os.environ.get("LITE_MODEL", os.environ.get("DOCS_MODEL", os.environ.get("MODEL_NAME", "gemini-2.5-flash-lite")))
-        return os.environ.get("DEFAULT_MODEL", os.environ.get(f"{role.upper()}_MODEL", os.environ.get("MODEL_NAME", "gemini-2.5-flash")))
+            return os.environ.get("LITE_MODEL", os.environ.get("DOCS_MODEL", os.environ.get("MODEL_NAME", "gemini-3.8-flash")))
+        return os.environ.get("DEFAULT_MODEL", os.environ.get(f"{role.upper()}_MODEL", os.environ.get("MODEL_NAME", "gemini-3.8-flash")))
 
     # -----------------------------------------------------------------------
     # Stage 1: ANALYSIS

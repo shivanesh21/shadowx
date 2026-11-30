@@ -44,6 +44,10 @@ from backend.run_manager import (
     RUNS_DIR,
 )
 from backend.sse import event_stream
+from shadow.agent import _load_env_file
+
+# Ensure .env is loaded on backend startup
+_load_env_file()
 
 # ---------------------------------------------------------------------------
 # App setup
