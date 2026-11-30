@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Optional
 
 from pipeline.orchestrator import Orchestrator, BudgetConfig, Stage
+from pipeline.estimator import COMPLEXITY_PRESETS
 from backend.database import init_db, upsert_run, get_run
 
 # -----------------------------------------------------------------
@@ -289,13 +290,15 @@ def start_run(
     idea: str,
     run_id: Optional[str] = None,
     gates: bool = False,
-    max_tokens: int = 100_000,
-    max_time: float = 600.0,
+    max_tokens: Optional[int] = None,
+    max_time: Optional[float] = None,
     use_fake: bool = False,
+    complexity: str = "medium",
 ) -> str:
     """
     Launch a pipeline run in a background thread.
     Returns the run_id. Raises RuntimeError if another run is already active.
+    Applies COMPLEXITY_PRESETS (easy, medium, hard) to configure budget and scope.
     """
     global _active_run_id
 
@@ -311,9 +314,18 @@ def start_run(
         _active_run_id = run_id
         _cancel_flags[run_id] = threading.Event()
 
+    preset = COMPLEXITY_PRESETS.get(complexity.lower(), COMPLEXITY_PRESETS["medium"])
+    resolved_max_tokens = max_tokens if max_tokens is not None else preset["max_run_tokens"]
+    resolved_max_time = max_time if max_time is not None else float(preset["target_seconds"])
+
     budget = BudgetConfig(
-        max_run_tokens=max_tokens,
-        max_wall_time_s=max_time,
+        max_run_tokens=resolved_max_tokens,
+        max_stage_tokens=preset["max_stage_tokens"],
+        max_wall_time_s=resolved_max_time,
+        max_steps_per_stage=preset["max_steps_per_stage"],
+        max_debug_iterations=preset["max_debug_iterations"],
+        complexity=preset["level"],
+        scope_prompt=preset["scope_prompt"],
     )
     start_time = time.time()
 

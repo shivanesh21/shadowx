@@ -1,0 +1,182 @@
+"""
+estimator.py — Complexity presets and pre-run time/scope estimator for ShadowX Factory.
+
+Provides:
+- COMPLEXITY_PRESETS: Tuned budget guardrails and agent scope prompts for Easy, Medium, Hard.
+- estimate_task(): Lightweight estimator that predicts completion time, complexity score,
+  and recommends an optimal tier for a given task idea.
+"""
+
+from __future__ import annotations
+import json
+import re
+from typing import Optional, Any
+from shadow.core.llm import LLMProvider
+
+COMPLEXITY_PRESETS = {
+    "easy": {
+        "level": "easy",
+        "label": "Easy",
+        "target_seconds": 300,
+        "time_estimate": "3–5 mins",
+        "max_run_tokens": 30_000,
+        "max_stage_tokens": 15_000,
+        "max_steps_per_stage": 8,
+        "max_debug_iterations": 1,
+        "scope_desc": "Minimal single-file implementation, fast path, 1 debug iteration max.",
+        "scope_prompt": (
+            "CRITICAL SCOPE DIRECTIVE (EASY PRESET): Keep implementation strictly minimal. "
+            "Write the simplest working solution in a single source file under src/. "
+            "Avoid complex abstractions, unnecessary helpers, or non-essential edge cases. "
+            "Keep tests concise (1-2 tests). Target completion within 5 minutes."
+        ),
+    },
+    "medium": {
+        "level": "medium",
+        "label": "Medium",
+        "target_seconds": 450,
+        "time_estimate": "6–8 mins",
+        "max_run_tokens": 75_000,
+        "max_stage_tokens": 35_000,
+        "max_steps_per_stage": 15,
+        "max_debug_iterations": 2,
+        "scope_desc": "Standard modular architecture, happy path + core error handling, up to 2 debug iterations.",
+        "scope_prompt": (
+            "CRITICAL SCOPE DIRECTIVE (MEDIUM PRESET): Follow standard clean architecture. "
+            "Implement primary functional requirements with clean modular separation and basic error handling. "
+            "Write comprehensive tests verifying acceptance criteria. Up to 2 debug iterations allowed."
+        ),
+    },
+    "hard": {
+        "level": "hard",
+        "label": "Hard",
+        "target_seconds": 600,
+        "time_estimate": "9–12 mins",
+        "max_run_tokens": 120_000,
+        "max_stage_tokens": 50_000,
+        "max_steps_per_stage": 20,
+        "max_debug_iterations": 4,
+        "scope_desc": "Full production-grade modular design, edge cases, validation, up to 4 debug iterations.",
+        "scope_prompt": (
+            "CRITICAL SCOPE DIRECTIVE (HARD PRESET): Produce a production-grade, highly robust implementation. "
+            "Cover edge cases, strict input validation, clear domain separation, and comprehensive test suites. "
+            "Up to 4 debug iterations allowed."
+        ),
+    },
+}
+
+HEAVY_KEYWORDS = {
+    "distributed", "concurrent", "async", "asyncio", "thread", "database",
+    "sqlite", "postgres", "auth", "jwt", "oauth", "encryption", "compiler",
+    "parser", "interpreter", "ledger", "engine", "full-stack", "cluster",
+    "rate limiter", "blockchain", "payment", "stream", "streaming"
+}
+
+LIGHT_KEYWORDS = {
+    "cli", "simple", "hello", "calculator", "string", "converter", "formatter",
+    "todo", "script", "counter", "util", "utility", "helper"
+}
+
+
+def _heuristic_estimate(idea: str) -> dict[str, Any]:
+    """Fast deterministic estimation fallback based on text heuristics."""
+    clean = idea.lower()
+    words = clean.split()
+    word_count = len(words)
+
+    score = 4  # Baseline medium
+    if word_count < 6:
+        score -= 1
+    elif word_count > 15:
+        score += 1
+
+    matched_heavy = [kw for kw in HEAVY_KEYWORDS if kw in clean]
+    matched_light = [kw for kw in LIGHT_KEYWORDS if kw in clean]
+
+    score += len(matched_heavy)
+    score -= len(matched_light)
+    score = max(1, min(10, score))
+
+    if score <= 3:
+        recommended = "easy"
+        summary = "Relatively concise and focused task. Suitable for the Easy (~5m) preset."
+        est_files = 1
+    elif score <= 6:
+        recommended = "medium"
+        summary = "Standard application scope requiring modular logic and tests. Medium (~7.5m) recommended."
+        est_files = 2
+    else:
+        recommended = "hard"
+        summary = "Complex domain with intricate interactions or state handling. Hard (~10m) recommended."
+        est_files = 4
+
+    return {
+        "task_complexity_score": score,
+        "recommended_complexity": recommended,
+        "summary": summary,
+        "estimated_files": est_files,
+    }
+
+
+def estimate_task(idea: str, llm: Optional[LLMProvider] = None) -> dict[str, Any]:
+    """
+    Produce a completion time estimation and complexity breakdown for a project idea.
+    Uses LLM for nuanced estimation if available, falling back to heuristics.
+    """
+    clean_idea = idea.strip()
+    result = None
+
+    if llm is not None:
+        try:
+            prompt = (
+                "You are an expert software estimator. Analyze this product idea and return JSON only:\n"
+                f"Idea: \"{clean_idea}\"\n\n"
+                "Return exact JSON format:\n"
+                "{\n"
+                '  "task_complexity_score": <int 1 to 10>,\n'
+                '  "recommended_complexity": "<easy|medium|hard>",\n'
+                '  "summary": "<one concise sentence explaining why>",\n'
+                '  "estimated_files": <int count of src files needed>\n'
+                "}"
+            )
+            resp = llm.generate([prompt], system_instruction="You are a JSON-only response engine.")
+            text = resp.text.strip()
+            # Clean possible markdown fence
+            if "```json" in text:
+                text = text.split("```json")[1].split("```")[0].strip()
+            elif "```" in text:
+                text = text.split("```")[1].split("```")[0].strip()
+
+            data = json.loads(text)
+            if (
+                isinstance(data.get("task_complexity_score"), int)
+                and data.get("recommended_complexity") in ("easy", "medium", "hard")
+            ):
+                result = data
+        except Exception:
+            result = None
+
+    if not result:
+        result = _heuristic_estimate(clean_idea)
+
+    # Attach preset estimates
+    estimates = {}
+    for level, preset in COMPLEXITY_PRESETS.items():
+        estimates[level] = {
+            "level": level,
+            "label": preset["label"],
+            "time_estimate": preset["time_estimate"],
+            "target_seconds": preset["target_seconds"],
+            "max_steps": preset["max_steps_per_stage"],
+            "max_tokens": preset["max_run_tokens"],
+            "scope_desc": preset["scope_desc"],
+        }
+
+    return {
+        "idea": clean_idea,
+        "task_complexity_score": result.get("task_complexity_score", 5),
+        "recommended_complexity": result.get("recommended_complexity", "medium"),
+        "summary": result.get("summary", "Standard software engineering task."),
+        "estimated_files": result.get("estimated_files", 2),
+        "estimates": estimates,
+    }

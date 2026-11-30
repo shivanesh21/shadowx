@@ -180,6 +180,27 @@ export type FactoryEvent =
   | LoopDetectedEvent
   | ErrorEventData;
 
+export type ComplexityLevel = 'easy' | 'medium' | 'hard';
+
+export interface EstimateInfo {
+  level: ComplexityLevel;
+  label: string;
+  time_estimate: string;
+  target_seconds: number;
+  max_steps: number;
+  max_tokens: number;
+  scope_desc: string;
+}
+
+export interface EstimateResponse {
+  idea: string;
+  task_complexity_score: number;
+  recommended_complexity: ComplexityLevel;
+  summary: string;
+  estimated_files: number;
+  estimates: Record<ComplexityLevel, EstimateInfo>;
+}
+
 export interface StartRunParams {
   idea: string;
   gates?: boolean;
@@ -187,6 +208,7 @@ export interface StartRunParams {
   max_time?: number;
   use_fake?: boolean;
   run_id?: string;
+  complexity?: ComplexityLevel;
 }
 
 export interface ArtifactInfo {

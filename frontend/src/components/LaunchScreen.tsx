@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { Rocket, Sparkles, Shield, Cpu, RefreshCw, Terminal, Layers, Film, Play } from 'lucide-react';
-import { StartRunParams } from '../types';
+import React, { useState, useEffect, useRef } from 'react';
+import { Rocket, Sparkles, Shield, Cpu, RefreshCw, Terminal, Layers, Film, Play, Clock, Gauge } from 'lucide-react';
+import { StartRunParams, ComplexityLevel, EstimateResponse } from '../types';
+import { estimateTask } from '../api/client';
 
 interface LaunchScreenProps {
   onStart: (params: StartRunParams) => void;
@@ -46,8 +47,57 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({
   const [idea, setIdea] = useState('');
   const [gates, setGates] = useState(false);
   const [useFake, setUseFake] = useState(false); // Default to real LLM (Gemini)
-  const [maxIterations, setMaxIterations] = useState(4);
-  const [maxTokens, setMaxTokens] = useState(100000);
+  const [complexity, setComplexity] = useState<ComplexityLevel>('medium');
+  const [maxIterations, setMaxIterations] = useState(2);
+  const [maxTokens, setMaxTokens] = useState(75000);
+  const [estimate, setEstimate] = useState<EstimateResponse | null>(null);
+  const [isEstimating, setIsEstimating] = useState(false);
+  const debounceRef = useRef<any>(null);
+
+  // Auto-fetch estimate when idea has sufficient length (> 8 chars)
+  useEffect(() => {
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current);
+    }
+    const trimmed = idea.trim();
+    if (trimmed.length < 8) {
+      setEstimate(null);
+      return;
+    }
+
+    debounceRef.current = setTimeout(async () => {
+      setIsEstimating(true);
+      try {
+        const est = await estimateTask(trimmed);
+        setEstimate(est);
+        if (est.recommended_complexity) {
+          handleSelectComplexity(est.recommended_complexity);
+        }
+      } catch (err) {
+        // Fallback gracefully
+      } finally {
+        setIsEstimating(false);
+      }
+    }, 700);
+
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, [idea]);
+
+  const handleSelectComplexity = (lvl: ComplexityLevel) => {
+    setComplexity(lvl);
+    if (lvl === 'easy') {
+      setMaxTokens(30000);
+      setMaxIterations(1);
+    } else if (lvl === 'medium') {
+      setMaxTokens(75000);
+      setMaxIterations(2);
+    } else if (lvl === 'hard') {
+      setMaxTokens(120000);
+      setMaxIterations(4);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -57,6 +107,7 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({
       gates,
       use_fake: useFake,
       max_tokens: maxTokens,
+      complexity,
     });
   };
 
@@ -166,6 +217,150 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({
                   </button>
                 );
               })}
+            </div>
+          </div>
+
+          {/* Target Complexity & Time Budget */}
+          <div className="border-t border-gray-800 pt-5">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-300 flex items-center gap-2">
+                  <Gauge className="w-4 h-4 text-indigo-400" />
+                  Target Complexity & Time Budget
+                </h3>
+                <p className="text-[11px] text-gray-400 mt-0.5">
+                  Controls agent reasoning depth, token budgets, and max debug iterations.
+                </p>
+              </div>
+              {isEstimating && (
+                <div className="flex items-center gap-1.5 text-xs text-indigo-400 font-mono">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  <span>Estimating time...</span>
+                </div>
+              )}
+            </div>
+
+            {/* AI Estimation Banner if available */}
+            {estimate && (
+              <div className="mb-3.5 p-3 rounded-lg bg-indigo-950/40 border border-indigo-800/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2.5">
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-900/80 border border-indigo-700/60 text-indigo-300 font-bold text-[10px] uppercase tracking-wide flex items-center gap-1">
+                    <Sparkles className="w-3 h-3 text-cyan-400" />
+                    Scope Score: {estimate.task_complexity_score}/10
+                  </span>
+                  <span className="text-gray-300">
+                    {estimate.summary}
+                  </span>
+                </div>
+                <div className="text-[11px] text-gray-400 font-mono shrink-0">
+                  Est. Files: ~{estimate.estimated_files}
+                </div>
+              </div>
+            )}
+
+            {/* Complexity Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {/* Easy Card */}
+              <div
+                onClick={() => handleSelectComplexity('easy')}
+                className={`p-3.5 rounded-xl border cursor-pointer transition-all relative ${
+                  complexity === 'easy'
+                    ? 'bg-emerald-950/40 border-emerald-500/80 shadow-md shadow-emerald-950/30 ring-1 ring-emerald-500/50'
+                    : 'bg-gray-950/60 border-gray-800 hover:border-gray-700 hover:bg-gray-900/50'
+                }`}
+              >
+                {estimate?.recommended_complexity === 'easy' && (
+                  <span className="absolute -top-2.5 right-3 px-2 py-0.5 rounded-full bg-emerald-900 border border-emerald-600 text-[9px] font-bold text-emerald-300 uppercase tracking-wide shadow">
+                    AI Suggested
+                  </span>
+                )}
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                    Easy
+                  </span>
+                  <span className="text-xs font-mono font-semibold text-gray-200 flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-emerald-400" />
+                    ~3–5 min
+                  </span>
+                </div>
+                <p className="text-[11px] text-gray-400 leading-snug mb-2">
+                  Minimal single-file, 1 debug iteration max. Fastest path.
+                </p>
+                <div className="flex items-center gap-2 text-[10px] text-gray-500 font-mono">
+                  <span>30k tokens</span>
+                  <span>•</span>
+                  <span>Max 1 repair</span>
+                </div>
+              </div>
+
+              {/* Medium Card */}
+              <div
+                onClick={() => handleSelectComplexity('medium')}
+                className={`p-3.5 rounded-xl border cursor-pointer transition-all relative ${
+                  complexity === 'medium'
+                    ? 'bg-indigo-950/40 border-indigo-500/80 shadow-md shadow-indigo-950/30 ring-1 ring-indigo-500/50'
+                    : 'bg-gray-950/60 border-gray-800 hover:border-gray-700 hover:bg-gray-900/50'
+                }`}
+              >
+                {estimate?.recommended_complexity === 'medium' && (
+                  <span className="absolute -top-2.5 right-3 px-2 py-0.5 rounded-full bg-indigo-900 border border-indigo-600 text-[9px] font-bold text-indigo-300 uppercase tracking-wide shadow">
+                    AI Suggested
+                  </span>
+                )}
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-xs font-bold text-indigo-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-indigo-500" />
+                    Medium
+                  </span>
+                  <span className="text-xs font-mono font-semibold text-gray-200 flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-indigo-400" />
+                    ~6–8 min
+                  </span>
+                </div>
+                <p className="text-[11px] text-gray-400 leading-snug mb-2">
+                  Standard modular architecture, 2 debug iterations. Recommended.
+                </p>
+                <div className="flex items-center gap-2 text-[10px] text-gray-500 font-mono">
+                  <span>75k tokens</span>
+                  <span>•</span>
+                  <span>Max 2 repairs</span>
+                </div>
+              </div>
+
+              {/* Hard Card */}
+              <div
+                onClick={() => handleSelectComplexity('hard')}
+                className={`p-3.5 rounded-xl border cursor-pointer transition-all relative ${
+                  complexity === 'hard'
+                    ? 'bg-rose-950/40 border-rose-500/80 shadow-md shadow-rose-950/30 ring-1 ring-rose-500/50'
+                    : 'bg-gray-950/60 border-gray-800 hover:border-gray-700 hover:bg-gray-900/50'
+                }`}
+              >
+                {estimate?.recommended_complexity === 'hard' && (
+                  <span className="absolute -top-2.5 right-3 px-2 py-0.5 rounded-full bg-rose-900 border border-rose-600 text-[9px] font-bold text-rose-300 uppercase tracking-wide shadow">
+                    AI Suggested
+                  </span>
+                )}
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-xs font-bold text-rose-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-rose-500" />
+                    Hard
+                  </span>
+                  <span className="text-xs font-mono font-semibold text-gray-200 flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-rose-400" />
+                    ~9–12 min
+                  </span>
+                </div>
+                <p className="text-[11px] text-gray-400 leading-snug mb-2">
+                  Production-grade modular design, edge cases, up to 4 debug iterations.
+                </p>
+                <div className="flex items-center gap-2 text-[10px] text-gray-500 font-mono">
+                  <span>120k tokens</span>
+                  <span>•</span>
+                  <span>Max 4 repairs</span>
+                </div>
+              </div>
             </div>
           </div>
 

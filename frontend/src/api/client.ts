@@ -2,9 +2,22 @@
  * client.ts — API client and SSE stream connector for ShadowX Factory.
  */
 
-import { FactoryEvent, RunState, StartRunParams } from '../types';
+import { FactoryEvent, RunState, StartRunParams, EstimateResponse } from '../types';
 
 const API_BASE = ''; // Relies on Vite proxy or same-origin FastAPI serving
+
+export async function estimateTask(idea: string): Promise<EstimateResponse> {
+  const resp = await fetch(`${API_BASE}/estimate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idea }),
+  });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({ detail: 'Failed to estimate task' }));
+    throw new Error(err.detail || `HTTP ${resp.status}`);
+  }
+  return resp.json();
+}
 
 export async function startRun(params: StartRunParams): Promise<{ run_id: string; status: string }> {
   const resp = await fetch(`${API_BASE}/runs`, {

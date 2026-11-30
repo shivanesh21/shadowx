@@ -59,6 +59,9 @@ class BudgetConfig:
     max_stage_tokens: int = 40000
     max_wall_time_s: float = 600.0
     max_steps_per_stage: int = 20
+    max_debug_iterations: int = 4
+    complexity: str = "medium"
+    scope_prompt: str = ""
 
 
 def compute_failure_signature(failures: dict[str, str]) -> str:
@@ -342,7 +345,11 @@ class Orchestrator:
         _here = Path(__file__).parent          # backend/pipeline/
         prompt_path = _here.parent / "shadow" / "agents" / "prompts" / f"{role.lower()}.md"
         if prompt_path.exists():
-            return prompt_path.read_text(encoding="utf-8")
+            base_prompt = prompt_path.read_text(encoding="utf-8")
+            scope_prompt = getattr(self.budget, "scope_prompt", "")
+            if scope_prompt:
+                base_prompt += f"\n\n## Scope & Guardrails\n{scope_prompt}\n"
+            return base_prompt
         raise FileNotFoundError(f"Role prompt not found at {prompt_path}")
 
     def get_model_for_role(self, role: str) -> Optional[str]:
@@ -1223,7 +1230,7 @@ class Orchestrator:
             (Stage.ANALYSIS, self.run_stage_analyst),
             (Stage.DESIGN, self.run_stage_design),
             (Stage.CODING, self.run_stage_coding),
-            (Stage.TESTING, lambda: self.run_testing_debugging_loop(max_iterations=4)),
+            (Stage.TESTING, lambda: self.run_testing_debugging_loop(max_iterations=self.budget.max_debug_iterations)),
             (Stage.REVIEW, self.run_stage_review),
             (Stage.DOCS, self.run_stage_docs),
         ]

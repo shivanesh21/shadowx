@@ -84,9 +84,14 @@ class StartRunRequest(BaseModel):
     idea: str = Field(..., description="One-line product idea", min_length=5)
     run_id: Optional[str] = Field(None, description="Custom run ID (auto-generated if omitted)")
     gates: bool = Field(False, description="Enable human-in-the-loop approval gates")
-    max_tokens: int = Field(100_000, description="Per-run token budget", gt=0)
-    max_time: float = Field(600.0, description="Wall-clock timeout in seconds", gt=0)
+    max_tokens: Optional[int] = Field(None, description="Per-run token budget", gt=0)
+    max_time: Optional[float] = Field(None, description="Wall-clock timeout in seconds", gt=0)
     use_fake: bool = Field(False, description="Use FakeLLMProvider (no API key needed; for demos/tests)")
+    complexity: str = Field("medium", description="'easy', 'medium', or 'hard'")
+
+
+class EstimateRequest(BaseModel):
+    idea: str = Field(..., description="Product idea to estimate", min_length=3)
 
 
 class ApproveRequest(BaseModel):
@@ -113,6 +118,7 @@ def create_run(body: StartRunRequest) -> dict:
             max_tokens=body.max_tokens,
             max_time=body.max_time,
             use_fake=body.use_fake,
+            complexity=body.complexity,
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
@@ -122,6 +128,14 @@ def create_run(body: StartRunRequest) -> dict:
         "status": "running",
         "message": f"Pipeline started. Stream events at /runs/{rid}/events",
     }
+
+
+@app.post("/estimate")
+def get_task_estimate(body: EstimateRequest) -> dict:
+    """Analyze idea and return completion time estimates for easy, medium, and hard."""
+    from pipeline.estimator import estimate_task
+    # Instant heuristic evaluation without consuming API quota or waiting for network round-trips
+    return estimate_task(idea=body.idea, llm=None)
 
 
 @app.get("/runs")
