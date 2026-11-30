@@ -356,21 +356,14 @@ class Orchestrator:
 
     def get_model_for_role(self, role: str) -> Optional[str]:
         """
-        Configure per-agent model tier:
-          - Stronger tier (Architect, Debugger): gemini-2.5-pro or PRO_MODEL env
-          - Cheaper tier (Documenter): gemini-2.5-flash-lite or DOCS_MODEL / LITE_MODEL env
-          - Balanced tier (Analyst, Developer, Tester, Reviewer): gemini-2.5-flash or DEFAULT_MODEL env
+        Configure per-agent model tier.
+        Strictly locked to gemini-3.8-flash for all roles and tasks.
         """
         from shadow.core.llm import FakeLLMProvider
         if isinstance(self.llm, FakeLLMProvider):
             return None
 
-        role_l = role.lower()
-        if role_l in ("architect", "debugger"):
-            return os.environ.get("PRO_MODEL", os.environ.get(f"{role.upper()}_MODEL", os.environ.get("MODEL_NAME", "gemini-3.8-flash")))
-        elif role_l in ("documenter", "docs"):
-            return os.environ.get("LITE_MODEL", os.environ.get("DOCS_MODEL", os.environ.get("MODEL_NAME", "gemini-3.8-flash")))
-        return os.environ.get("DEFAULT_MODEL", os.environ.get(f"{role.upper()}_MODEL", os.environ.get("MODEL_NAME", "gemini-3.8-flash")))
+        return os.environ.get("MODEL_NAME", "gemini-3.8-flash")
 
     # -----------------------------------------------------------------------
     # Stage 1: ANALYSIS

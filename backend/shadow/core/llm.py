@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 # Model pricing table per 1,000,000 tokens (USD)
 MODEL_PRICING: dict[str, dict[str, float]] = {
+    "gemini-3.8-flash": {"prompt_per_m": 0.15, "completion_per_m": 0.60},
     "gemini-2.5-pro": {"prompt_per_m": 1.25, "completion_per_m": 5.00},
     "gemini-1.5-pro": {"prompt_per_m": 1.25, "completion_per_m": 5.00},
     "gemini-2.5-flash": {"prompt_per_m": 0.15, "completion_per_m": 0.60},
@@ -105,7 +106,7 @@ class GeminiProvider(LLMProvider):
     def __init__(
         self,
         api_key: Optional[str] = None,
-        default_model: str = "gemini-3.5-flash-lite",
+        default_model: str = "gemini-3.8-flash",
         max_retries: int = 4,
         initial_backoff: float = 1.0,
     ) -> None:
