@@ -104,6 +104,124 @@ def _sync_to_db(run_id: str, idea: str, start_time: float) -> None:
     )
 
 
+def _build_fake_provider_for_idea(idea: str):
+    """Queue scripted responses for all 6 stages so Demo Mode runs deterministically for any idea."""
+    from shadow.core.llm import FakeLLMProvider, LLMResponse, FunctionCallData, TokenUsage
+    provider = FakeLLMProvider()
+    clean_title = (idea[:30].strip().title() or "Project")
+
+    # 1. Analyst
+    req_json = json.dumps({
+        "project_name": clean_title,
+        "summary": f"Specification for {idea}",
+        "user_stories": [
+            {"id": "US-1", "role": "User", "action": f"Execute {idea}", "benefit": "Deliver target behavior"}
+        ],
+        "functional_requirements": [idea],
+        "non_functional_requirements": ["Fast execution", "Robust error handling"],
+        "acceptance_criteria": {
+            "AC-1": "Module initializes and executes without error",
+            "AC-2": "Core operations satisfy specified input/output contracts",
+        },
+        "out_of_scope": ["Cloud deployments", "Hardware drivers"],
+        "assumptions": ["Python 3.10+ runtime"],
+    })
+    provider.queue_response(LLMResponse(
+        token_usage=TokenUsage(prompt_tokens=500, completion_tokens=500, total_tokens=1000),
+        function_calls=[
+            FunctionCallData(name="write_file", args={"path": "docs/requirements.md", "content": f"# Requirements: {clean_title}\n\n{idea}"}),
+            FunctionCallData(name="write_file", args={"path": "docs/requirements.json", "content": req_json}),
+            FunctionCallData(name="finish", args={"summary": "Requirements defined with AC-1 and AC-2"}),
+        ]
+    ))
+
+    # 2. Architect
+    design_json = json.dumps({
+        "project_name": clean_title,
+        "tech_stack": ["Python", "pytest"],
+        "modules": [
+            {"file_path": "src/app.py", "description": "Core implementation module", "interfaces": ["run"]}
+        ],
+        "data_models": ["ConfigModel"],
+        "mermaid_diagram": "flowchart TD\n  Client-->App",
+        "ac_mapping": {
+            "AC-1": ["src/app.py"],
+            "AC-2": ["src/app.py"],
+        },
+    })
+    provider.queue_response(LLMResponse(
+        token_usage=TokenUsage(prompt_tokens=500, completion_tokens=500, total_tokens=1000),
+        function_calls=[
+            FunctionCallData(name="write_file", args={"path": "docs/design.md", "content": f"# Design: {clean_title}\n\n```mermaid\nflowchart TD\n  Client-->App\n```"}),
+            FunctionCallData(name="write_file", args={"path": "docs/design.json", "content": design_json}),
+            FunctionCallData(name="finish", args={"summary": "Architecture design completed"}),
+        ]
+    ))
+
+    # 3. Developer
+    code_content = f"# {clean_title}\n\ndef run():\n    return '{idea}'\n\nif __name__ == '__main__':\n    print(run())\n"
+    provider.queue_response(LLMResponse(
+        token_usage=TokenUsage(prompt_tokens=1500, completion_tokens=1500, total_tokens=3000),
+        function_calls=[
+            FunctionCallData(name="write_file", args={"path": "src/app.py", "content": code_content}),
+            FunctionCallData(name="run_command", args={"command": "python src/app.py"}),
+            FunctionCallData(name="finish", args={"summary": "Implemented src/app.py and verified execution"}),
+        ]
+    ))
+
+    # 4. Tester
+    test_content = (
+        "import sys\nfrom pathlib import Path\n"
+        "sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src'))\n"
+        "from app import run\n\n"
+        "def test_ac1():\n    assert run() is not None\n\n"
+        "def test_ac2():\n    assert len(run()) > 0\n"
+    )
+    test_report = json.dumps({
+        "passed": 2,
+        "failed": 0,
+        "errors": 0,
+        "ac_coverage": {
+            "AC-1": "test_ac1",
+            "AC-2": "test_ac2",
+        },
+        "failures": {},
+    })
+    provider.queue_response(LLMResponse(
+        token_usage=TokenUsage(prompt_tokens=1000, completion_tokens=1000, total_tokens=2000),
+        function_calls=[
+            FunctionCallData(name="write_file", args={"path": "tests/test_app.py", "content": test_content}),
+            FunctionCallData(name="run_tests", args={"test_path": "tests"}),
+            FunctionCallData(name="write_file", args={"path": "test_report.json", "content": test_report}),
+            FunctionCallData(name="finish", args={"summary": "All acceptance criteria verified passing"}),
+        ]
+    ))
+
+    # 5. Reviewer
+    review_content = f"# Code Review for {clean_title}\n\n## Traceability Matrix\n| AC ID | Test | Status |\n|---|---|---|\n| AC-1 | test_ac1 | PASS |\n| AC-2 | test_ac2 | PASS |\n\nAll quality gates passed.\n"
+    provider.queue_response(LLMResponse(
+        token_usage=TokenUsage(prompt_tokens=800, completion_tokens=800, total_tokens=1600),
+        function_calls=[
+            FunctionCallData(name="write_file", args={"path": "docs/review.md", "content": review_content}),
+            FunctionCallData(name="finish", args={"summary": "Review complete: 100% AC traceability verified"}),
+        ]
+    ))
+
+    # 6. Documenter
+    readme_content = f"# {clean_title}\n\n> {idea}\n\n## Installation & Usage\n```bash\npython src/app.py\n```\n"
+    provider.queue_response(LLMResponse(
+        token_usage=TokenUsage(prompt_tokens=800, completion_tokens=800, total_tokens=1600),
+        function_calls=[
+            FunctionCallData(name="write_file", args={"path": "README.md", "content": readme_content}),
+            FunctionCallData(name="write_file", args={"path": "docs/changelog.md", "content": "# Changelog\n- Initial factory release"}),
+            FunctionCallData(name="run_command", args={"command": "python src/app.py"}),
+            FunctionCallData(name="finish", args={"summary": "Documentation generated and verified"}),
+        ]
+    ))
+
+    return provider
+
+
 def _run_pipeline(
     run_id: str,
     idea: str,
@@ -120,9 +238,8 @@ def _run_pipeline(
 
     try:
         from pipeline.orchestrator import Orchestrator, BudgetConfig
-        from shadow.core.llm import FakeLLMProvider
 
-        llm = FakeLLMProvider() if use_fake else None  # None → build_provider()
+        llm = _build_fake_provider_for_idea(idea) if use_fake else None  # None → build_provider()
 
         approval_handler = _build_approval_handler(run_id) if gates else None
 

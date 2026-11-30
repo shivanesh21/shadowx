@@ -45,7 +45,7 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({
 }) => {
   const [idea, setIdea] = useState('');
   const [gates, setGates] = useState(false);
-  const [useFake, setUseFake] = useState(true); // Default to fake provider for instant reliable zero-quota testing
+  const [useFake, setUseFake] = useState(false); // Default to real LLM (Gemini)
   const [maxIterations, setMaxIterations] = useState(4);
   const [maxTokens, setMaxTokens] = useState(100000);
 
