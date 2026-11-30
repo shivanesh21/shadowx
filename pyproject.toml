@@ -28,9 +28,10 @@ pythonpath = ["backend", "."]
 testpaths = ["backend/tests"]
 
 [tool.pyright]
-extraPaths = ["backend"]
+extraPaths = ["backend", "."]
 
 [tool.pyrefly]
-search-paths = ["backend"]
-extra-paths = ["backend"]
+search-path = ["backend", "."]
+search-paths = ["backend", "."]
+
 
