@@ -76,10 +76,29 @@ export async function fetchFiles(runId: string): Promise<string[]> {
   return resp.json();
 }
 
-export async function fetchFileContent(runId: string, filePath: string): Promise<{ content: string; size_bytes: number }> {
-  const resp = await fetch(`${API_BASE}/runs/${runId}/files/${encodeURIComponent(filePath).replace(/%2F/g, '/')}`);
-  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-  return resp.json();
+export async function fetchFileContent(
+  runId: string,
+  filePath: string
+): Promise<{ content: string; size_bytes: number; exists?: boolean; run_id?: string; path?: string }> {
+  try {
+    const resp = await fetch(`${API_BASE}/runs/${runId}/files/${encodeURIComponent(filePath).replace(/%2F/g, '/')}`);
+    if (!resp.ok) {
+      if (resp.status === 404) {
+        return { content: '', size_bytes: 0, exists: false };
+      }
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    const data = await resp.json();
+    return {
+      ...data,
+      exists: data.exists !== undefined ? data.exists : true,
+    };
+  } catch (err: any) {
+    if (err?.message?.includes('404')) {
+      return { content: '', size_bytes: 0, exists: false };
+    }
+    throw err;
+  }
 }
 
 export async function fetchArtifacts(runId: string): Promise<{ run_id: string; artifacts: Record<string, { path: string; exists: boolean; size_bytes: number }> }> {

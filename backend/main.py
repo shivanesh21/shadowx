@@ -239,12 +239,9 @@ def delete_run_endpoint(run_id: str) -> dict:
     """
     import shutil
 
-    # Refuse to delete an active run mid-flight
+    # If the run is active, cancel it first before wiping it
     if get_active_run_id() == run_id:
-        raise HTTPException(
-            status_code=409,
-            detail=f"Run '{run_id}' is currently active. Cancel it first.",
-        )
+        cancel_run(run_id)
 
     # Remove from SQLite
     removed_from_db = delete_run(run_id)
@@ -311,16 +308,20 @@ def list_files(run_id: str) -> list[str]:
 def read_file(run_id: str, file_path: str) -> dict:
     """Read a file from the run workspace. Returns content as a string."""
     workspace = RUNS_DIR / run_id / "workspace"
-    if not workspace.exists():
-        raise HTTPException(status_code=404, detail=f"Workspace for run '{run_id}' not found")
 
     # Prevent path traversal
     target = (workspace / file_path).resolve()
     if not str(target).startswith(str(workspace.resolve())):
         raise HTTPException(status_code=400, detail="Path traversal not allowed")
 
-    if not target.exists() or not target.is_file():
-        raise HTTPException(status_code=404, detail=f"File '{file_path}' not found")
+    if not workspace.exists() or not target.exists() or not target.is_file():
+        return {
+            "run_id": run_id,
+            "path": file_path,
+            "size_bytes": 0,
+            "content": "",
+            "exists": False,
+        }
 
     try:
         content = target.read_text(encoding="utf-8", errors="replace")
@@ -332,6 +333,7 @@ def read_file(run_id: str, file_path: str) -> dict:
         "path": file_path,
         "size_bytes": target.stat().st_size,
         "content": content,
+        "exists": True,
     }
 
 

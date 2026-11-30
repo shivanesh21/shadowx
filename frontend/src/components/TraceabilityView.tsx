@@ -28,60 +28,66 @@ export const TraceabilityView: React.FC<TraceabilityViewProps> = ({ runId }) => 
     // 1. Try docs/review.json
     fetchFileContent(runId, 'docs/review.json')
       .then((res) => {
-        try {
-          const parsed = JSON.parse(res.content);
-          setReviewData(parsed);
-        } catch {
-          // If parse fails, fallback
+        if (res.exists && res.content) {
+          try {
+            const parsed = JSON.parse(res.content);
+            setReviewData(parsed);
+            return;
+          } catch {
+            // If parse fails, fallback
+          }
         }
-      })
-      .catch(() => {
         // Fallback: try review.json in artifacts or root
         fetchFileContent(runId, 'artifacts/review.json')
-          .then((res) => {
-            try {
-              setReviewData(JSON.parse(res.content));
-            } catch {}
-          })
-          .catch(() => {
+          .then((res2) => {
+            if (res2.exists && res2.content) {
+              try {
+                setReviewData(JSON.parse(res2.content));
+                return;
+              } catch {}
+            }
             // If review.json doesn't exist yet, try parsing review.md markdown table
             fetchFileContent(runId, 'docs/review.md')
-              .then((res) => {
-                const matrix: TraceabilityEntry[] = [];
-                res.content.split('\n').forEach((line) => {
-                  const stripped = line.trim();
-                  if (stripped.startsWith('|') && stripped.includes('AC-')) {
-                    const cols = stripped.split('|').slice(1, -1).map((c) => c.trim());
-                    if (cols.length >= 4 && cols[0].startsWith('AC-')) {
-                      matrix.push({
-                        ac_id: cols[0],
-                        description: cols[1] || '',
-                        module_path: cols[2] || 'src/',
-                        test_name: cols[3] || 'tests/',
-                        status: cols[4] || 'PASS',
-                      });
+              .then((res3) => {
+                if (res3.exists && res3.content) {
+                  const matrix: TraceabilityEntry[] = [];
+                  res3.content.split('\n').forEach((line) => {
+                    const stripped = line.trim();
+                    if (stripped.startsWith('|') && stripped.includes('AC-')) {
+                      const cols = stripped.split('|').slice(1, -1).map((c) => c.trim());
+                      if (cols.length >= 4 && cols[0].startsWith('AC-')) {
+                        matrix.push({
+                          ac_id: cols[0],
+                          description: cols[1] || '',
+                          module_path: cols[2] || 'src/',
+                          test_name: cols[3] || 'tests/',
+                          status: cols[4] || 'PASS',
+                        });
+                      }
                     }
-                  }
-                });
-                if (matrix.length > 0) {
-                  setReviewData({
-                    verdict: 'APPROVED',
-                    summary: 'Extracted from Reviewer traceability report.',
-                    passed: true,
-                    traceability_matrix: matrix,
-                    security_checks: {
-                      input_validation: true,
-                      boundary_safety: true,
-                      error_handling: true,
-                      design_adherence: true,
-                    },
-                    code_quality_score: 100,
                   });
+                  if (matrix.length > 0) {
+                    setReviewData({
+                      verdict: 'APPROVED',
+                      summary: 'Extracted from Reviewer traceability report.',
+                      passed: true,
+                      traceability_matrix: matrix,
+                      security_checks: {
+                        input_validation: true,
+                        boundary_safety: true,
+                        error_handling: true,
+                        design_adherence: true,
+                      },
+                      code_quality_score: 100,
+                    });
+                  }
                 }
               })
               .catch(() => {});
-          });
+          })
+          .catch(() => {});
       })
+      .catch(() => {})
       .finally(() => setLoading(false));
   }, [runId]);
 

@@ -33,23 +33,27 @@ export const TestsView: React.FC<TestsViewProps> = ({
     setLoading(true);
     fetchFileContent(runId, 'artifacts/test_report.json')
       .then((res) => {
-        try {
-          const data: TestReportData = JSON.parse(res.content);
-          setReport(data);
-        } catch {
-          // If artifacts/test_report.json is not formatted or missing, fallback to testEvents
+        if (res.exists && res.content) {
+          try {
+            const data: TestReportData = JSON.parse(res.content);
+            setReport(data);
+            return;
+          } catch {
+            // If artifacts/test_report.json is not formatted, fallback
+          }
         }
-      })
-      .catch(() => {
-        // Fallback: try workspace tests/ or root
+        // Fallback: try workspace test_report.json
         fetchFileContent(runId, 'test_report.json')
-          .then((res) => {
-            try {
-              setReport(JSON.parse(res.content));
-            } catch {}
+          .then((res2) => {
+            if (res2.exists && res2.content) {
+              try {
+                setReport(JSON.parse(res2.content));
+              } catch {}
+            }
           })
           .catch(() => {});
       })
+      .catch(() => {})
       .finally(() => setLoading(false));
   }, [runId]);
 

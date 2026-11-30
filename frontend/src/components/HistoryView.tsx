@@ -248,9 +248,8 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onViewRun, onRerun, on
                       ) : (
                         <button
                           onClick={() => setConfirmId(run.run_id)}
-                          disabled={run.status === 'running'}
-                          className="p-1.5 rounded-md bg-rose-950/60 text-rose-400 hover:bg-rose-900 border border-rose-800/50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-                          title={run.status === 'running' ? 'Cancel run before deleting' : 'Delete run'}
+                          className="p-1.5 rounded-md bg-rose-950/60 text-rose-400 hover:bg-rose-900 border border-rose-800/50 transition-colors"
+                          title="Delete run"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

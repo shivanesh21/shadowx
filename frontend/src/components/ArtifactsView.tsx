@@ -76,7 +76,11 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ runId }) => {
     setLoading(true);
     fetchFileContent(runId, selectedArtifact.path)
       .then((res) => {
-        setContent(res.content || '');
+        if (res.exists === false || !res.content) {
+          setContent(`*(Artifact '${selectedArtifact.path}' is not yet created for this run)*`);
+        } else {
+          setContent(res.content);
+        }
       })
       .catch(() => {
         setContent(`*(Artifact '${selectedArtifact.path}' is not yet created for this run)*`);
