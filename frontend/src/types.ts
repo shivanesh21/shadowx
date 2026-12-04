@@ -39,6 +39,8 @@ export interface RunState {
   updated_at: number;
   artifacts?: Record<string, string>;
   checkpoints?: Record<string, string>;
+  // Set by the orchestrator when a stage fails, so the UI can explain why.
+  error?: string;
   history?: Array<{
     from: string;
     to: string;

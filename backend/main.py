@@ -37,6 +37,7 @@ from backend.database import init_db, list_runs, get_run, upsert_run, delete_run
 from backend.run_manager import (
     start_run,
     cancel_run,
+    resume_run,
     rollback_run,
     resolve_approval,
     get_run_state,
@@ -180,6 +181,23 @@ def cancel(run_id: str) -> dict:
             detail=f"Run '{run_id}' is not active (already finished or not found)",
         )
     return {"run_id": run_id, "status": "cancelling"}
+
+
+@app.post("/runs/{run_id}/resume")
+def resume(run_id: str) -> dict:
+    """
+    Continue a failed or cancelled run from its last completed checkpoint.
+
+    Exists because transient upstream errors (429/503) should cost a stage, not the
+    whole run. Completed stages keep their files and checkpoints.
+    """
+    try:
+        resume_run(run_id)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    return {"run_id": run_id, "status": "resuming"}
 
 
 @app.delete("/runs/{run_id}")

@@ -42,7 +42,7 @@ from shadow.core.events import (
     ApprovalResolved,
 )
 from shadow.core.event_bus import EventBus
-from shadow.core.llm import LLMProvider, GeminiProvider
+from shadow.core.llm import LLMProvider, GeminiProvider, LLMTransientError
 from shadow.tools.registry import ToolRegistry
 from shadow.tools.testing import run_tests
 from shadow.agent import build_provider, attach_cli_renderer, _load_env_file
@@ -54,16 +54,57 @@ _load_env_file()
 console = Console()
 
 
+# Per-stage soft deadlines (seconds). A stage that blows its deadline fails fast with
+# a clear reason instead of silently consuming the whole run budget.
+DEFAULT_STAGE_DEADLINES: dict[str, float] = {
+    "ANALYSIS": 45.0,
+    "DESIGN": 55.0,
+    "CODING": 120.0,
+    "TESTING": 75.0,
+    "DEBUGGING": 75.0,
+    "REVIEW": 50.0,
+    "DOCS": 50.0,
+}
+
+
+# Recovery policy for upstream capacity spikes (HTTP 429/503). One extra stage
+# attempt is worth it; more than that just burns the wall-clock budget.
+RETRYABLE_STAGE_ATTEMPTS = 1
+RECOVERY_BACKOFF_S = 5.0
+MIN_BUDGET_FOR_RECOVERY_S = 45.0
+
+
 @dataclass
 class BudgetConfig:
     """Configurable budget guardrails for a factory run."""
     max_run_tokens: int = 100000
     max_stage_tokens: int = 40000
-    max_wall_time_s: float = 600.0
-    max_steps_per_stage: int = 20
-    max_debug_iterations: int = 4
+    # Hard ceiling for the whole run. The agent loop checks it between turns, so the
+    # value is meaningful rather than advisory.
+    max_wall_time_s: float = 300.0
+    # LLM turns per stage (not LangGraph steps): 4 is enough for one batched write
+    # turn, one verification turn and two concluding turns.
+    max_steps_per_stage: int = 4
+    max_debug_iterations: int = 2
     complexity: str = "medium"
     scope_prompt: str = ""
+    stage_deadlines_s: dict[str, float] = field(
+        default_factory=lambda: dict(DEFAULT_STAGE_DEADLINES)
+    )
+    # 0 disables thinking for the short documentation roles; code-writing roles get a
+    # small budget because reasoning measurably helps code synthesis.
+    thinking_budget: int = 0
+    dev_thinking_budget: int = 256
+    doc_max_output_tokens: int = 1600
+    code_max_output_tokens: int = 4096
+
+    def stage_deadline(self, stage: str) -> float:
+        """Return the deadline for a stage, falling back to a sane default."""
+        return float(
+            self.stage_deadlines_s.get(
+                stage, DEFAULT_STAGE_DEADLINES.get(stage, 60.0)
+            )
+        )
 
 
 def compute_failure_signature(failures: dict[str, str]) -> str:
@@ -151,6 +192,20 @@ class RunContext:
         })
         if new_stage in (Stage.DONE, Stage.FAILED, Stage.CANCELLED):
             state["status"] = new_stage.value.lower()
+        # Promote the failure reason to a top-level field so the UI and the SQLite
+        # index can show *why* a run stopped without parsing the history list.
+        if new_stage is Stage.FAILED and details:
+            reason = details.get("reason") or details.get("error")
+            if reason:
+                state["error"] = str(reason)
+        elif new_stage is not Stage.FAILED:
+            state.pop("error", None)
+        self._write_state(state)
+
+    def set_meta(self, meta: dict[str, Any]) -> None:
+        """Persist run configuration (complexity, budget) so a resume can rebuild it."""
+        state = self._read_state()
+        state.update(meta)
         self._write_state(state)
 
     def record_artifact(self, name: str, relative_path: str) -> None:
@@ -256,6 +311,9 @@ class Orchestrator:
         self.context.set_idea(self.idea)
         self.event_bus = EventBus(log_path=self.context.events_file)
         self.llm = llm
+        # One provider (and therefore one HTTP connection pool) for the whole run.
+        # Previously every stage called build_provider(), paying a fresh handshake.
+        self._llm_provider: Optional[LLMProvider] = llm
         self.approval_gates = approval_gates
         self.budget = budget or BudgetConfig()
         self.approval_handler = approval_handler
@@ -266,6 +324,90 @@ class Orchestrator:
 
         if enable_cli_renderer:
             attach_cli_renderer(self.event_bus)
+
+    def _get_llm(self) -> LLMProvider:
+        """Return the run's single LLM provider, building it lazily on first use."""
+        if self._llm_provider is None:
+            self._llm_provider = build_provider()
+        return self._llm_provider
+
+    def _stop_checker(self, stage: str, stage_started_at: float) -> Callable[[], str]:
+        """
+        Build the per-turn guard handed to the Agent loop.
+
+        Returns a reason string when the run must stop: user cancellation, the run's
+        wall-clock ceiling, or this stage's own deadline. This is what actually keeps
+        a run inside its 3-5 minute promise.
+        """
+
+        def _check() -> str:
+            if self.cancel_callback and self.cancel_callback():
+                return "Run cancelled by user."
+            elapsed_total = time.time() - self.start_time
+            if elapsed_total > self.budget.max_wall_time_s:
+                return (
+                    f"Run wall-clock budget exceeded "
+                    f"({elapsed_total:.1f}s > {self.budget.max_wall_time_s:.0f}s)."
+                )
+            stage_elapsed = time.time() - stage_started_at
+            stage_limit = self.budget.stage_deadline(stage)
+            if stage_elapsed > stage_limit:
+                return (
+                    f"Stage '{stage}' deadline exceeded "
+                    f"({stage_elapsed:.1f}s > {stage_limit:.0f}s)."
+                )
+            return ""
+
+        return _check
+
+    def _build_agent(self, role: str, stage: str, stage_started_at: float) -> Agent:
+        """
+        Construct a role-scoped Agent with the shared latency policy applied.
+
+        Centralised so every stage gets the same turn cap, thinking budget and
+        output cap — inconsistent per-stage copies were how the original run
+        drifted to 15-20 turns per agent.
+        """
+        system_prompt = self._load_prompt(role.lower())
+        registry = ToolRegistry(
+            workspace_root=self.context.workspace_dir,
+            event_bus=self.event_bus,
+            run_id=self.run_id,
+        )
+        tools = registry.get_tools_for_role(role, agent_name=role)
+        declarations = registry.get_declarations_for_role(role)
+
+        writes_code = role in ("Developer", "Debugger")
+        spec = AgentSpec(
+            name=role,
+            system_prompt=system_prompt,
+            allowed_tools=list(tools.keys()),
+            max_steps=self.budget.max_steps_per_stage,
+            max_turns=self.budget.max_steps_per_stage,
+            model_override=self.get_model_for_role(role),
+            token_budget=self.budget.max_stage_tokens,
+            thinking_budget=(
+                self.budget.dev_thinking_budget
+                if writes_code
+                else self.budget.thinking_budget
+            ),
+            max_output_tokens=(
+                self.budget.code_max_output_tokens
+                if writes_code
+                else self.budget.doc_max_output_tokens
+            ),
+            require_finish_tool=True,
+        )
+
+        return Agent(
+            spec=spec,
+            llm=self._get_llm(),
+            tool_registry=tools,
+            tool_declarations=declarations,
+            event_bus=self.event_bus,
+            run_id=self.run_id,
+            should_stop=self._stop_checker(stage, stage_started_at),
+        )
 
     def _check_budget(self, stage_tokens: int = 0) -> tuple[bool, str]:
         """Verify token and wall-time limits."""
@@ -378,43 +520,14 @@ class Orchestrator:
         self.context.update_stage(Stage.ANALYSIS)
         self.event_bus.emit(StageStarted(run_id=self.run_id, stage="ANALYSIS", agent_name="Analyst"))
 
-        system_prompt = self._load_prompt("analyst")
-        registry = ToolRegistry(
-            workspace_root=self.context.workspace_dir,
-            event_bus=self.event_bus,
-            run_id=self.run_id,
-        )
-
-        tools = registry.get_tools_for_role("Analyst", agent_name="Analyst")
-        declarations = registry.get_declarations_for_role("Analyst")
-
-        spec = AgentSpec(
-            name="Analyst",
-            system_prompt=system_prompt,
-            allowed_tools=list(tools.keys()),
-            max_steps=self.budget.max_steps_per_stage,
-            model_override=self.get_model_for_role("Analyst"),
-            require_finish_tool=True,
-        )
-
-        llm_provider = self.llm or build_provider()
-        agent = Agent(
-            spec=spec,
-            llm=llm_provider,
-            tool_registry=tools,
-            tool_declarations=declarations,
-            event_bus=self.event_bus,
-            run_id=self.run_id,
-        )
+        agent = self._build_agent("Analyst", "ANALYSIS", time.time())
 
         task_prompt = f"Product Idea: {self.idea}\n\nProduce docs/requirements.md and docs/requirements.json and conclude with finish()."
-        current_history = None
 
         for attempt in range(max_retries + 1):
-            result = agent.execute(task=task_prompt, initial_history=current_history)
+            result = agent.execute(task=task_prompt)
             self.context.add_tokens(result.total_tokens)
             self.context.add_cost(result.total_cost_usd)
-            current_history = result.history
 
             md_path = self.context.workspace_dir / "docs" / "requirements.md"
             json_path = self.context.workspace_dir / "docs" / "requirements.json"
@@ -492,25 +605,6 @@ class Orchestrator:
         self.context.update_stage(Stage.DESIGN)
         self.event_bus.emit(StageStarted(run_id=self.run_id, stage="DESIGN", agent_name="Architect"))
 
-        system_prompt = self._load_prompt("architect")
-        registry = ToolRegistry(
-            workspace_root=self.context.workspace_dir,
-            event_bus=self.event_bus,
-            run_id=self.run_id,
-        )
-
-        tools = registry.get_tools_for_role("Architect", agent_name="Architect")
-        declarations = registry.get_declarations_for_role("Architect")
-
-        spec = AgentSpec(
-            name="Architect",
-            system_prompt=system_prompt,
-            allowed_tools=list(tools.keys()),
-            max_steps=self.budget.max_steps_per_stage,
-            model_override=self.get_model_for_role("Architect"),
-            require_finish_tool=True,
-        )
-
         req_md = ""
         req_json = ""
         md_file = self.context.workspace_dir / "docs" / "requirements.md"
@@ -520,15 +614,7 @@ class Orchestrator:
         if json_file.exists():
             req_json = json_file.read_text(encoding="utf-8")
 
-        llm_provider = self.llm or build_provider()
-        agent = Agent(
-            spec=spec,
-            llm=llm_provider,
-            tool_registry=tools,
-            tool_declarations=declarations,
-            event_bus=self.event_bus,
-            run_id=self.run_id,
-        )
+        agent = self._build_agent("Architect", "DESIGN", time.time())
 
         task_prompt = (
             f"Requirements Specification:\n\n=== docs/requirements.md ===\n{req_md}\n\n"
@@ -536,13 +622,11 @@ class Orchestrator:
             f"Design the architecture for this system. Produce docs/design.md (with a Mermaid diagram) "
             f"and docs/design.json, mapping all AC criteria to implementing modules, and conclude with finish()."
         )
-        current_history = None
 
         for attempt in range(max_retries + 1):
-            result = agent.execute(task=task_prompt, initial_history=current_history)
+            result = agent.execute(task=task_prompt)
             self.context.add_tokens(result.total_tokens)
             self.context.add_cost(result.total_cost_usd)
-            current_history = result.history
 
             design_md_path = self.context.workspace_dir / "docs" / "design.md"
             design_json_path = self.context.workspace_dir / "docs" / "design.json"
@@ -620,25 +704,6 @@ class Orchestrator:
         self.context.update_stage(Stage.CODING)
         self.event_bus.emit(StageStarted(run_id=self.run_id, stage="CODING", agent_name="Developer"))
 
-        system_prompt = self._load_prompt("developer")
-        registry = ToolRegistry(
-            workspace_root=self.context.workspace_dir,
-            event_bus=self.event_bus,
-            run_id=self.run_id,
-        )
-
-        tools = registry.get_tools_for_role("Developer", agent_name="Developer")
-        declarations = registry.get_declarations_for_role("Developer")
-
-        spec = AgentSpec(
-            name="Developer",
-            system_prompt=system_prompt,
-            allowed_tools=list(tools.keys()),
-            max_steps=self.budget.max_steps_per_stage,
-            model_override=self.get_model_for_role("Developer"),
-            require_finish_tool=True,
-        )
-
         context_files = {}
         for p in ["docs/requirements.md", "docs/requirements.json", "docs/design.md", "docs/design.json"]:
             fp = self.context.workspace_dir / p
@@ -647,15 +712,7 @@ class Orchestrator:
 
         context_str = "\n\n".join(f"=== {k} ===\n{v}" for k, v in context_files.items())
 
-        llm_provider = self.llm or build_provider()
-        agent = Agent(
-            spec=spec,
-            llm=llm_provider,
-            tool_registry=tools,
-            tool_declarations=declarations,
-            event_bus=self.event_bus,
-            run_id=self.run_id,
-        )
+        agent = self._build_agent("Developer", "CODING", time.time())
 
         task_prompt = (
             f"Specifications:\n\n{context_str}\n\n"
@@ -663,13 +720,11 @@ class Orchestrator:
             f"Execute your code using run_command to verify it runs without errors.\n"
             f"Do not write tests. Conclude with finish() when verified."
         )
-        current_history = None
 
         for attempt in range(max_retries + 1):
-            result = agent.execute(task=task_prompt, initial_history=current_history)
+            result = agent.execute(task=task_prompt)
             self.context.add_tokens(result.total_tokens)
             self.context.add_cost(result.total_cost_usd)
-            current_history = result.history
 
             src_dir = self.context.workspace_dir / "src"
             py_files = list(src_dir.rglob("*.py")) if src_dir.exists() else []
@@ -731,25 +786,6 @@ class Orchestrator:
             StageStarted(run_id=self.run_id, stage=f"TESTING (iter {iteration})", agent_name="Tester")
         )
 
-        system_prompt = self._load_prompt("tester")
-        registry = ToolRegistry(
-            workspace_root=self.context.workspace_dir,
-            event_bus=self.event_bus,
-            run_id=self.run_id,
-        )
-
-        tools = registry.get_tools_for_role("Tester", agent_name="Tester")
-        declarations = registry.get_declarations_for_role("Tester")
-
-        spec = AgentSpec(
-            name="Tester",
-            system_prompt=system_prompt,
-            allowed_tools=list(tools.keys()),
-            max_steps=self.budget.max_steps_per_stage,
-            model_override=self.get_model_for_role("Tester"),
-            require_finish_tool=True,
-        )
-
         req_md = ""
         req_json = ""
         md_file = self.context.workspace_dir / "docs" / "requirements.md"
@@ -759,15 +795,7 @@ class Orchestrator:
         if json_file.exists():
             req_json = json_file.read_text(encoding="utf-8")
 
-        llm_provider = self.llm or build_provider()
-        agent = Agent(
-            spec=spec,
-            llm=llm_provider,
-            tool_registry=tools,
-            tool_declarations=declarations,
-            event_bus=self.event_bus,
-            run_id=self.run_id,
-        )
+        agent = self._build_agent("Tester", "TESTING", time.time())
 
         task_prompt = (
             f"Requirements:\n=== docs/requirements.md ===\n{req_md}\n\n"
@@ -776,13 +804,12 @@ class Orchestrator:
             f"Tag each test function with its AC id (e.g. def test_ac1_...).\n"
             f"Execute run_tests('tests') and compile test_report.json matching the schema. Conclude with finish()."
         )
-        current_history = None
 
         for attempt in range(max_retries + 1):
-            result = agent.execute(task=task_prompt, initial_history=current_history)
+            events_before = len(self.event_bus.history)
+            result = agent.execute(task=task_prompt)
             self.context.add_tokens(result.total_tokens)
             self.context.add_cost(result.total_cost_usd)
-            current_history = result.history
 
             report_file = self.context.workspace_dir / "test_report.json"
             report_data: dict[str, Any] = {}
@@ -792,11 +819,39 @@ class Orchestrator:
                 except Exception:
                     pass
 
-            raw_test_output = run_tests("tests", workspace_root=self.context.workspace_dir, event_bus=self.event_bus, run_id=self.run_id)
+            # Reuse the pytest run the Tester already performed in this attempt.
+            # Running the suite a second time cost real seconds per iteration and
+            # added nothing: the agent's own run is the one it wrote the report from.
+            passed = False
+            raw_test_output = ""
+            for ev in self.event_bus.history[events_before:]:
+                if getattr(ev, "event_type", "") == "test_result":
+                    raw_test_output = (
+                        f"TEST RUN RESULT: {'PASSED' if ev.failed == 0 and ev.errors == 0 and ev.passed > 0 else 'FAILED'}\n"
+                        f"Passed: {ev.passed} | Failed: {ev.failed} | Errors: {ev.errors}"
+                    )
+                    passed = ev.failed == 0 and ev.errors == 0 and ev.passed > 0
+                    if ev.failed and not report_data.get("failures"):
+                        report_data["failures"] = ev.details.get("failures", {})
+                        report_data.setdefault("failed", ev.failed)
 
-            passed = "TEST RUN RESULT: PASSED" in raw_test_output or (
-                report_data.get("passed", 0) > 0 and report_data.get("failed", 0) == 0 and report_data.get("errors", 0) == 0
-            )
+            if report_data.get("passed", 0) > 0 and report_data.get("failed", 0) == 0 and report_data.get("errors", 0) == 0:
+                # The Tester's own structured report is authoritative when it says green.
+                passed = True
+
+            if not raw_test_output:
+                # Tester never invoked run_tests: verify independently.
+                raw_test_output = run_tests(
+                    "tests",
+                    workspace_root=self.context.workspace_dir,
+                    event_bus=self.event_bus,
+                    run_id=self.run_id,
+                )
+                passed = "TEST RUN RESULT: PASSED" in raw_test_output or (
+                    report_data.get("passed", 0) > 0
+                    and report_data.get("failed", 0) == 0
+                    and report_data.get("errors", 0) == 0
+                )
 
             if not report_data.get("failures") and not passed:
                 failures_map = {}
@@ -837,41 +892,14 @@ class Orchestrator:
             StageStarted(run_id=self.run_id, stage=f"DEBUGGING (iter {iteration})", agent_name="Debugger")
         )
 
-        system_prompt = self._load_prompt("debugger")
-        registry = ToolRegistry(
-            workspace_root=self.context.workspace_dir,
-            event_bus=self.event_bus,
-            run_id=self.run_id,
-        )
-
-        tools = registry.get_tools_for_role("Debugger", agent_name="Debugger")
-        declarations = registry.get_declarations_for_role("Debugger")
-
-        spec = AgentSpec(
-            name="Debugger",
-            system_prompt=system_prompt,
-            allowed_tools=list(tools.keys()),
-            max_steps=self.budget.max_steps_per_stage,
-            model_override=self.get_model_for_role("Debugger"),
-            require_finish_tool=True,
-        )
-
         failures_str = json.dumps(test_report.get("failures", {}), indent=2)
+
+        agent = self._build_agent("Debugger", "DEBUGGING", time.time())
 
         task_prompt = (
             f"Test Failures in Iteration {iteration}:\n{failures_str}\n\n"
             f"Diagnose the root cause in src/, apply minimal surgical fixes using edit_file, "
             f"record your diagnosis in debug_log.md, run_tests('tests') to verify, and conclude with finish()."
-        )
-
-        llm_provider = self.llm or build_provider()
-        agent = Agent(
-            spec=spec,
-            llm=llm_provider,
-            tool_registry=tools,
-            tool_declarations=declarations,
-            event_bus=self.event_bus,
-            run_id=self.run_id,
         )
 
         result = agent.execute(task=task_prompt)
@@ -898,25 +926,6 @@ class Orchestrator:
             StageStarted(run_id=self.run_id, stage="CODING (escalation)", agent_name="Developer")
         )
 
-        system_prompt = self._load_prompt("developer")
-        registry = ToolRegistry(
-            workspace_root=self.context.workspace_dir,
-            event_bus=self.event_bus,
-            run_id=self.run_id,
-        )
-
-        tools = registry.get_tools_for_role("Developer", agent_name="Developer")
-        declarations = registry.get_declarations_for_role("Developer")
-
-        spec = AgentSpec(
-            name="Developer",
-            system_prompt=system_prompt,
-            allowed_tools=list(tools.keys()),
-            max_steps=self.budget.max_steps_per_stage,
-            model_override=self.get_model_for_role("Developer"),
-            require_finish_tool=True,
-        )
-
         task_prompt = (
             f"ESCALATION: The autonomous debugger encountered repeating test failures:\n"
             f"{json.dumps(test_report.get('failures', {}), indent=2)}\n\n"
@@ -924,15 +933,7 @@ class Orchestrator:
             f"Execute the code with run_command to verify and call finish()."
         )
 
-        llm_provider = self.llm or build_provider()
-        agent = Agent(
-            spec=spec,
-            llm=llm_provider,
-            tool_registry=tools,
-            tool_declarations=declarations,
-            event_bus=self.event_bus,
-            run_id=self.run_id,
-        )
+        agent = self._build_agent("Developer", "CODING", time.time())
 
         result = agent.execute(task=task_prompt)
         self.context.add_tokens(result.total_tokens)
@@ -1001,47 +1002,18 @@ class Orchestrator:
         self.context.update_stage(Stage.REVIEW)
         self.event_bus.emit(StageStarted(run_id=self.run_id, stage="REVIEW", agent_name="Reviewer"))
 
-        system_prompt = self._load_prompt("reviewer")
-        registry = ToolRegistry(
-            workspace_root=self.context.workspace_dir,
-            event_bus=self.event_bus,
-            run_id=self.run_id,
-        )
-
-        tools = registry.get_tools_for_role("Reviewer", agent_name="Reviewer")
-        declarations = registry.get_declarations_for_role("Reviewer")
-
-        spec = AgentSpec(
-            name="Reviewer",
-            system_prompt=system_prompt,
-            allowed_tools=list(tools.keys()),
-            max_steps=self.budget.max_steps_per_stage,
-            model_override=self.get_model_for_role("Reviewer"),
-            require_finish_tool=True,
-        )
-
-        llm_provider = self.llm or build_provider()
-        agent = Agent(
-            spec=spec,
-            llm=llm_provider,
-            tool_registry=tools,
-            tool_declarations=declarations,
-            event_bus=self.event_bus,
-            run_id=self.run_id,
-        )
+        agent = self._build_agent("Reviewer", "REVIEW", time.time())
 
         task_prompt = (
             "Review the codebase against docs/requirements.json, docs/design.json, and test_report.json.\n"
             "Produce docs/review.md with the full Requirements Traceability Matrix and security assessment.\n"
             "Conclude with finish()."
         )
-        current_history = None
 
         for attempt in range(max_retries + 1):
-            result = agent.execute(task=task_prompt, initial_history=current_history)
+            result = agent.execute(task=task_prompt)
             self.context.add_tokens(result.total_tokens)
             self.context.add_cost(result.total_cost_usd)
-            current_history = result.history
 
             review_path = self.context.workspace_dir / "docs" / "review.md"
             if not review_path.exists():
@@ -1140,49 +1112,20 @@ class Orchestrator:
         self.context.update_stage(Stage.DOCS)
         self.event_bus.emit(StageStarted(run_id=self.run_id, stage="DOCS", agent_name="Documenter"))
 
-        system_prompt = self._load_prompt("documenter")
-        registry = ToolRegistry(
-            workspace_root=self.context.workspace_dir,
-            event_bus=self.event_bus,
-            run_id=self.run_id,
-        )
-
-        tools = registry.get_tools_for_role("Documenter", agent_name="Documenter")
-        declarations = registry.get_declarations_for_role("Documenter")
-
-        spec = AgentSpec(
-            name="Documenter",
-            system_prompt=system_prompt,
-            allowed_tools=list(tools.keys()),
-            max_steps=self.budget.max_steps_per_stage,
-            model_override=self.get_model_for_role("Documenter"),
-            require_finish_tool=True,
-        )
-
-        llm_provider = self.llm or build_provider()
-        agent = Agent(
-            spec=spec,
-            llm=llm_provider,
-            tool_registry=tools,
-            tool_declarations=declarations,
-            event_bus=self.event_bus,
-            run_id=self.run_id,
-        )
+        agent = self._build_agent("Documenter", "DOCS", time.time())
 
         task_prompt = (
             "Produce comprehensive user documentation for the project:\n"
             "1. Write README.md in the workspace root with Quickstart, Installation, and Usage examples.\n"
             "2. Write docs/changelog.md.\n"
-            "3. Execute run_command to verify your usage instructions work.\n"
+            "3. Execute one run_command to verify your usage instructions work.\n"
             "4. Conclude with finish()."
         )
-        current_history = None
 
         for attempt in range(max_retries + 1):
-            result = agent.execute(task=task_prompt, initial_history=current_history)
+            result = agent.execute(task=task_prompt)
             self.context.add_tokens(result.total_tokens)
             self.context.add_cost(result.total_cost_usd)
-            current_history = result.history
 
             readme_path = self.context.workspace_dir / "README.md"
             changelog_path = self.context.workspace_dir / "docs" / "changelog.md"
@@ -1214,6 +1157,54 @@ class Orchestrator:
     # -----------------------------------------------------------------------
     # Full Lifecycle Pipeline Execution
     # -----------------------------------------------------------------------
+    def _run_stage_with_recovery(
+        self,
+        stage: Stage,
+        stage_fn: Callable[[], Any],
+    ) -> tuple[bool, dict[str, Any]]:
+        """
+        Run one stage, absorbing a transient upstream failure (429/503).
+
+        A capacity spike is not a defect in the run, so retry the stage once when
+        there is wall-clock budget left. Otherwise stop with an explicit, resumable
+        error instead of a generic "fatal pipeline error" the user cannot act on.
+        """
+        attempts = 0
+        while True:
+            try:
+                return bool(stage_fn()), {}
+            except LLMTransientError as exc:
+                attempts += 1
+                remaining = self.budget.max_wall_time_s - (time.time() - self.start_time)
+                can_retry = (
+                    attempts <= RETRYABLE_STAGE_ATTEMPTS
+                    and remaining > MIN_BUDGET_FOR_RECOVERY_S
+                )
+
+                if not can_retry:
+                    reason = (
+                        f"Upstream model unavailable during {stage.value}: {exc} "
+                        f"The run is resumable from the last checkpoint."
+                    )
+                    self.event_bus.emit(ErrorEvent(run_id=self.run_id, message=reason))
+                    return False, {
+                        "reason": reason,
+                        "retryable": True,
+                        "stage": stage.value,
+                    }
+
+                self.event_bus.emit(
+                    ErrorEvent(
+                        run_id=self.run_id,
+                        message=(
+                            f"Upstream model temporarily unavailable during {stage.value} "
+                            f"(attempt {attempts}). Retrying this stage in "
+                            f"{RECOVERY_BACKOFF_S:.0f}s. {exc}"
+                        ),
+                    )
+                )
+                time.sleep(RECOVERY_BACKOFF_S)
+
     def execute_pipeline(self, target_stage: Stage = Stage.DONE, start_from_stage: Optional[Stage] = None) -> bool:
         """
         Execute the factory pipeline sequentially across all stages up to target_stage.
@@ -1246,10 +1237,10 @@ class Orchestrator:
                     self.event_bus.emit(RunFinished(run_id=self.run_id, status="cancelled"))
                     return False
 
-                # Run stage
-                success = stage_fn()
+                # Run stage (recovers once from an upstream capacity spike)
+                success, failure_details = self._run_stage_with_recovery(stage_enum, stage_fn)
                 if not success:
-                    self.context.update_stage(Stage.FAILED)
+                    self.context.update_stage(Stage.FAILED, failure_details or None)
                     self.event_bus.emit(
                         RunFinished(
                             run_id=self.run_id,
@@ -1381,7 +1372,7 @@ def main() -> None:
     parser.add_argument("--resume", default=None, help="Resume an existing run by run_id")
     parser.add_argument("--gates", action="store_true", help="Enable human approval gates after requirements and design")
     parser.add_argument("--max-tokens", type=int, default=100000, help="Maximum total token budget")
-    parser.add_argument("--max-time", type=float, default=600.0, help="Maximum wall-clock time in seconds")
+    parser.add_argument("--max-time", type=float, default=300.0, help="Maximum wall-clock time in seconds (default 300 = 5 min)")
     parser.add_argument(
         "--target-stage",
         choices=[s.value for s in Stage],

@@ -49,6 +49,14 @@ export async function cancelRun(runId: string): Promise<void> {
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
 }
 
+export async function resumeRun(runId: string): Promise<void> {
+  const resp = await fetch(`${API_BASE}/runs/${runId}/resume`, { method: 'POST' });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({ detail: `HTTP ${resp.status}` }));
+    throw new Error(err.detail || `HTTP ${resp.status}`);
+  }
+}
+
 export async function deleteRun(runId: string): Promise<void> {
   const resp = await fetch(`${API_BASE}/runs/${runId}`, { method: 'DELETE' });
   if (!resp.ok) {

@@ -33,7 +33,20 @@ def run_tests(
     root = Path(workspace_root).resolve()
     target_path = resolve_workspace_path(test_path, root)
 
-    cmd = [sys.executable, "-m", "pytest", str(target_path), "-v", "--tb=short"]
+    # -q/--no-header and no cache provider keep runtime and output size down: the
+    # full verbose trace is fed back into the model's context and paid for again on
+    # every subsequent turn.
+    cmd = [
+        sys.executable,
+        "-m",
+        "pytest",
+        str(target_path),
+        "-q",
+        "--no-header",
+        "--tb=short",
+        "-p",
+        "no:cacheprovider",
+    ]
     clean_env = scrub_environment()
 
     try:
@@ -52,9 +65,14 @@ def run_tests(
         failed = 0
         errors = 0
 
-        # Regex matches e.g. "2 passed, 1 failed, 1 error in 0.45s"
-        summary_match = re.search(r"=+\s*(.*?)\s*in\s+[\d\.]+s\s*=+", output)
-        summary_line = summary_match.group(1) if summary_match else ""
+        # `-q` prints a bare "2 passed, 1 failed in 0.45s" summary without the
+        # "====" banner, so match the last summary line by keyword instead.
+        summary_line = ""
+        for line in reversed(output.splitlines()):
+            stripped = line.strip().strip("=").strip()
+            if re.search(r"\b\d+\s+(passed|failed|error|errors)\b", stripped):
+                summary_line = stripped
+                break
 
         p_match = re.search(r"(\d+)\s+passed", summary_line)
         if p_match:
@@ -64,7 +82,7 @@ def run_tests(
         if f_match:
             failed = int(f_match.group(1))
 
-        e_match = re.search(r"(\d+)\s+error", summary_line)
+        e_match = re.search(r"(\d+)\s+errored?", summary_line)
         if e_match:
             errors = int(e_match.group(1))
 
@@ -101,7 +119,7 @@ def run_tests(
             for test_name, reason in failures.items():
                 status_msg += f"- {test_name}:\n{reason}\n\n"
 
-        return status_msg + f"Full Output:\n{output[:3000]}"
+        return status_msg + f"Full Output:\n{output[:1500]}"
     except subprocess.TimeoutExpired:
         return f"ERROR: Test runner timed out after {timeout} seconds."
     except Exception as e:

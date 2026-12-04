@@ -94,6 +94,27 @@ python -m shadow.cli "Create a hello.py that prints Hello World and run it"
 
 ---
 
+## 🩹 When the Model Is Overloaded
+
+Gemini occasionally answers `503 UNAVAILABLE` ("experiencing high demand"). That is a
+capacity spike on Google's side, not a defect in the generated code, so ShadowX Factory
+treats it as recoverable:
+
+1. Each LLM call is retried up to 4 times with jittered exponential backoff, honouring the
+   server's own `retry in Ns` hint when present. Non-transient errors (400/403) fail fast.
+2. If a whole stage still cannot get through, the orchestrator retries that stage once
+   after a short pause, provided at least 45 s of run budget remain.
+3. If the spike outlasts both, the run stops with an explicit reason, keeps every completed
+   stage, and is resumable — use **Resume Run** in the web UI or:
+
+```bash
+python -m pipeline.orchestrator --resume <run_id>
+```
+
+Completed stages are not repeated, so a resume costs only the remaining work.
+
+---
+
 ## 🧪 Running Unit Tests
 
 The test suite requires no network or Gemini API keys to run unit tests:

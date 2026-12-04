@@ -182,8 +182,8 @@ def main():
     parser.add_argument(
         "--max-time",
         type=float,
-        default=600.0,
-        help="Maximum wall-clock execution time in seconds.",
+        default=300.0,
+        help="Maximum wall-clock execution time in seconds (default 300 = 5 min).",
     )
 
     args = parser.parse_args()

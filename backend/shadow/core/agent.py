@@ -18,13 +18,17 @@ from shadow.core.events import (
     ToolResultEvent,
     LLMCallEvent,
     LoopDetected,
+    ErrorEvent,
 )
 from shadow.core.event_bus import EventBus
 from shadow.core.llm import LLMProvider, LLMResponse, FunctionCallData
 
 logger = logging.getLogger(__name__)
 
-# Finish tool declaration required for pipeline agent handoffs
+# Finish tool declaration required for pipeline agent handoffs.
+# `artifacts` is deliberately NOT declared: the orchestrator validates real files on
+# disk, and an unconstrained object schema invited hallucinated shapes that failed
+# validation and cost a whole re-run.
 FINISH_TOOL_DECLARATION = {
     "name": "finish",
     "description": "Signal that the assigned mission is complete and provide output artifacts and summary.",
@@ -35,14 +39,18 @@ FINISH_TOOL_DECLARATION = {
                 "type": "string",
                 "description": "Concise summary of work performed and results.",
             },
-            "artifacts": {
-                "type": "object",
-                "description": "Key-value map of created artifact names to their file paths or descriptions.",
-            },
         },
         "required": ["summary"],
     },
 }
+
+# Injected on an agent's final allowed turn so the loop always converges on finish()
+# instead of spending its last call on another file edit.
+FINAL_TURN_NUDGE = (
+    "TURN BUDGET REACHED: this is your final turn for this stage. "
+    "If your deliverable files are already written, call finish(summary) now. "
+    "Do not start new work."
+)
 
 
 @dataclass
@@ -52,9 +60,15 @@ class AgentSpec:
     system_prompt: str
     allowed_tools: list[str] = field(default_factory=list)
     max_steps: int = 15
+    # Hard ceiling on LLM turns for this agent. 0 = unlimited (use max_steps only).
+    # The factory pipeline sets 2-4 so a stage can never grind through 15 round trips.
+    max_turns: int = 0
     model_override: Optional[str] = None
     temperature: float = 0.2
     token_budget: int = 40000
+    # 0 disables model thinking -> the dominant per-call latency win for short roles.
+    thinking_budget: Optional[int] = 0
+    max_output_tokens: Optional[int] = None
     require_finish_tool: bool = False
 
 
@@ -69,6 +83,8 @@ class AgentResult:
     total_cost_usd: float = 0.0
     history: list[dict[str, Any]] = field(default_factory=list)
     finished_via_tool: bool = False
+    # Non-empty when a deadline / cancellation guard stopped the agent early.
+    stop_reason: str = ""
 
 
 def estimate_tokens(text: str) -> int:
@@ -92,6 +108,7 @@ class Agent:
         tool_declarations: list[dict[str, Any]],
         event_bus: Optional[EventBus] = None,
         run_id: str = "default",
+        should_stop: Optional[Callable[[], str]] = None,
     ) -> None:
         self.spec = spec
         self.llm = llm
@@ -99,6 +116,10 @@ class Agent:
         self.tool_declarations = tool_declarations
         self.event_bus = event_bus or EventBus()
         self.run_id = run_id
+        # Returns a non-empty reason string when this agent must stop immediately
+        # (stage deadline, run deadline, or user cancellation). Checked between turns
+        # so a runaway stage cannot outlive its budget.
+        self.should_stop = should_stop
 
         # State tracking
         self.is_finished = False
@@ -123,7 +144,9 @@ class Agent:
                     resp_val = str(p["function_response"].get("response", ""))
                     total_estimated += estimate_tokens(resp_val)
 
-        budget_threshold = int(self.spec.token_budget * 0.85)
+        # Trim at 55% rather than 85%: every call re-sends the whole context, so stale
+        # tool output is paid for again on each turn. Cheaper to snip it early.
+        budget_threshold = int(self.spec.token_budget * 0.55)
         if total_estimated <= budget_threshold:
             return
 
@@ -189,32 +212,85 @@ class Agent:
         return f"OK: Mission finished. Summary: {summary}"
 
     def _convert_declarations_to_sdk(self, decls: list[dict[str, Any]]) -> list[Any]:
-        """Convert plain dictionary declarations into SDK Tool objects if using GeminiProvider."""
+        """
+        Convert plain dictionary declarations into SDK Tool objects if using GeminiProvider.
+
+        Types must be mapped faithfully. The previous version collapsed every
+        non-string parameter to OBJECT, so `timeout` (integer) arrived as a nested
+        object, the tool call raised, and the agent burned a whole extra turn.
+        """
         try:
             from google.genai import types
+        except ImportError:
+            return decls
+
+        type_names = {
+            "string": "STRING",
+            "integer": "INTEGER",
+            "number": "NUMBER",
+            "boolean": "BOOLEAN",
+            "array": "ARRAY",
+            "object": "OBJECT",
+        }
+
+        def build_schema(raw: dict[str, Any]) -> Any:
+            t_name = type_names.get(str(raw.get("type", "string")).lower(), "STRING")
+            kwargs: dict[str, Any] = {"type": getattr(types.Type, t_name)}
+            description = raw.get("description")
+            if description:
+                kwargs["description"] = description
+
+            if t_name == "OBJECT":
+                props = raw.get("properties") or {}
+                if props:
+                    kwargs["properties"] = {
+                        key: build_schema(value) for key, value in props.items()
+                    }
+                required = raw.get("required") or []
+                if required:
+                    kwargs["required"] = list(required)
+            elif t_name == "ARRAY":
+                items = raw.get("items")
+                if items:
+                    kwargs["items"] = build_schema(items)
+
+            return types.Schema(**kwargs)
+
+        try:
             fn_decls = []
             for d in decls:
-                props = {}
-                for pname, pdef in d["parameters"]["properties"].items():
-                    props[pname] = types.Schema(
-                        type=types.Type.STRING if pdef.get("type") == "string" else types.Type.OBJECT,
-                        description=pdef.get("description", ""),
-                    )
-                schema = types.Schema(
-                    type=types.Type.OBJECT,
-                    properties=props,
-                    required=d["parameters"].get("required", []),
-                )
+                params = d.get("parameters") or {"type": "object", "properties": {}}
                 fn_decls.append(
                     types.FunctionDeclaration(
                         name=d["name"],
-                        description=d["description"],
-                        parameters=schema,
+                        description=d.get("description", ""),
+                        parameters=build_schema(params),
                     )
                 )
             return [types.Tool(function_declarations=fn_decls)]
-        except ImportError:
+        except Exception:
+            # Any SDK mismatch: fall back to raw dicts rather than crashing the run.
             return decls
+
+    def _append_final_turn_nudge(
+        self,
+        live_contents: list[Any],
+        history: list[dict[str, Any]],
+    ) -> None:
+        """Nudge the model to conclude on its last allowed turn."""
+        try:
+            from google.genai import types
+
+            last = live_contents[-1] if live_contents else None
+            if hasattr(last, "parts") and getattr(last, "role", "") == "user":
+                last.parts.append(types.Part(text=FINAL_TURN_NUDGE))
+            elif isinstance(last, dict) and last.get("role") == "user":
+                last.setdefault("parts", []).append({"text": FINAL_TURN_NUDGE})
+        except Exception:
+            pass
+
+        if history and history[-1].get("role") == "user":
+            history[-1].setdefault("parts", []).append({"text": FINAL_TURN_NUDGE})
 
     def execute(
         self,
@@ -278,20 +354,46 @@ class Agent:
         steps_taken = 0
         final_text_response = ""
         recent_tool_calls: list[tuple[str, str]] = []
+        stop_reason = ""
 
-        while steps_taken < self.spec.max_steps and not self.is_finished:
+        # Effective turn ceiling: max_turns wins when set, so a stage is bounded to
+        # 2-4 round trips instead of the legacy 15-20 even if a prompt misbehaves.
+        max_turns = self.spec.max_steps
+        if self.spec.max_turns and self.spec.max_turns > 0:
+            max_turns = min(max_turns, self.spec.max_turns)
+
+        while steps_taken < max_turns and not self.is_finished:
+            # 0a. Stop guard: stage deadline, run deadline, or cancellation.
+            if self.should_stop is not None:
+                reason = self.should_stop()
+                if reason:
+                    stop_reason = reason
+                    self.event_bus.emit(
+                        ErrorEvent(
+                            run_id=self.run_id,
+                            message=f"[{self.spec.name}] stopped early: {reason}",
+                        )
+                    )
+                    break
+
             steps_taken += 1
 
-            # 0. Context management: trim old tool outputs if approaching budget
+            # 0b. Final-turn nudge so the last call converges on finish().
+            if steps_taken == max_turns and steps_taken > 1 and not self.is_finished:
+                self._append_final_turn_nudge(live_contents, history)
+
+            # 1. Context management: trim old tool outputs if approaching budget
             self._trim_context(live_contents, history)
 
-            # 1. Generate response from LLM
+            # 2. Generate response from LLM
             llm_response: LLMResponse = self.llm.generate(
                 contents=live_contents,
                 tools=sdk_tools,
                 system_instruction=self.spec.system_prompt,
                 temperature=self.spec.temperature,
                 model=self.spec.model_override,
+                thinking_budget=self.spec.thinking_budget,
+                max_output_tokens=self.spec.max_output_tokens,
             )
 
             self.total_tokens += llm_response.token_usage.total_tokens
@@ -440,4 +542,5 @@ class Agent:
             total_cost_usd=round(self.total_cost_usd, 6),
             history=history,
             finished_via_tool=self.is_finished,
+            stop_reason=stop_reason,
         )

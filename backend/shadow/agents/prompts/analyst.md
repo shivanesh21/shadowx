@@ -80,3 +80,16 @@ A machine-validated JSON file adhering strictly to this schema:
 4. Call the `finish` tool with:
    - `summary`: High-level summary of the requirements defined.
    - `artifacts`: `{"requirements_md": "docs/requirements.md", "requirements_json": "docs/requirements.json"}`
+
+---
+
+## Turn Budget Contract (highest priority)
+Your task prompt already contains the product idea. This stage runs on a fixed budget of
+2–4 turns, so these rules override anything above that conflicts with them:
+1. **Batch, never drip.** Put BOTH `write_file` calls (`docs/requirements.md` and
+   `docs/requirements.json`) in the SAME reply, then call `finish` in the next reply.
+2. **Do not re-read what you were given.** Never open a file with `read_file` just to
+   confirm a write succeeded — the tool result already tells you.
+3. **Conclude immediately.** As soon as both files exist, call `finish(summary)`.
+4. **Stay concise.** Keep `docs/requirements.md` under 600 words and define at most
+   6 acceptance criteria. Quality of testability beats volume.

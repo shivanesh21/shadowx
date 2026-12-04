@@ -77,3 +77,16 @@ A structured JSON object matching:
 5. Call the `finish` tool with:
    - `summary`: High-level verdict and findings summary.
    - `artifacts`: `{"review_md": "docs/review.md", "review_json": "docs/review.json"}`
+
+---
+
+## Turn Budget Contract (highest priority)
+This stage runs on a fixed budget of ~3 turns, so these rules override anything above
+that conflicts:
+1. **Batch, never drip.** Read what you need in one reply, then write `docs/review.md`
+   AND `docs/review.json` together in the next reply, then call `finish`.
+2. **Read selectively.** Inspect `docs/requirements.json`, `docs/design.json`,
+   `test_report.json` and list `src/` once. Do not open every file line by line.
+3. **Conclude immediately.** Call `finish(summary)` as soon as both files exist.
+4. **Stay concise.** `docs/review.md` under 600 words. The traceability matrix is a
+   table, not prose.

@@ -223,6 +223,10 @@ def _build_fake_provider_for_idea(idea: str):
     return provider
 
 
+# Stages in execution order, used to find where a resume should continue.
+_STAGE_ORDER = ["ANALYSIS", "DESIGN", "CODING", "TESTING", "REVIEW", "DOCS"]
+
+
 def _run_pipeline(
     run_id: str,
     idea: str,
@@ -230,10 +234,12 @@ def _run_pipeline(
     budget: BudgetConfig,
     start_time: float,
     use_fake: bool,
+    resume_from: Optional[str] = None,
 ) -> None:
     """
     Thread target: creates Orchestrator, runs the pipeline, syncs to DB.
     Uses FakeLLMProvider when use_fake=True (for tests / demo without API key).
+    resume_from re-enters the pipeline at a given stage instead of starting over.
     """
     global _active_run_id
 
@@ -262,7 +268,18 @@ def _run_pipeline(
             cancel_callback=_is_cancelled,  # checked between every stage
         )
 
-        orch.execute_pipeline()
+        # Remember how this run was configured so /resume can rebuild the budget.
+        orch.context.set_meta({
+            "complexity": budget.complexity,
+            "max_run_tokens": budget.max_run_tokens,
+            "max_wall_time_s": budget.max_wall_time_s,
+            "approval_gates": gates,
+        })
+
+        if resume_from:
+            orch.execute_pipeline(start_from_stage=Stage(resume_from))
+        else:
+            orch.execute_pipeline()
         _sync_to_db(run_id, idea, start_time)
 
     except Exception as exc:
@@ -326,6 +343,7 @@ def start_run(
         max_debug_iterations=preset["max_debug_iterations"],
         complexity=preset["level"],
         scope_prompt=preset["scope_prompt"],
+        stage_deadlines_s=dict(preset.get("stage_deadlines_s", {})),
     )
     start_time = time.time()
 
@@ -372,6 +390,86 @@ def cancel_run(run_id: str) -> bool:
         pass
 
     return True
+
+
+def resume_run(run_id: str, gates: Optional[bool] = None, use_fake: bool = False) -> str:
+    """
+    Continue a failed or cancelled run from its last completed checkpoint.
+
+    Why: an upstream 503 is a capacity spike, not a defect in the run. Restarting
+    from scratch would burn the whole token budget again, so re-enter the state
+    machine at the first stage that has no checkpoint and keep the existing files.
+    """
+    global _active_run_id
+
+    run_dir = RUNS_DIR / run_id
+    state_file = run_dir / "state.json"
+    if not state_file.exists():
+        raise FileNotFoundError(f"Run '{run_id}' not found")
+
+    state = json.loads(state_file.read_text(encoding="utf-8"))
+    idea = state.get("idea") or ""
+    checkpoints = state.get("checkpoints") or {}
+
+    resume_from = next((s for s in _STAGE_ORDER if s not in checkpoints), None)
+    if resume_from is None:
+        raise RuntimeError(f"Run '{run_id}' already completed every stage; nothing to resume")
+
+    init_db()
+
+    with _lock:
+        if _active_run_id is not None:
+            raise RuntimeError(
+                f"Run '{_active_run_id}' is already active. "
+                "Cancel it first or wait for it to finish."
+            )
+        _active_run_id = run_id
+        _cancel_flags[run_id] = threading.Event()
+
+    # Rebuild the budget from what the original run recorded.
+    preset = COMPLEXITY_PRESETS.get(
+        str(state.get("complexity", "medium")).lower(), COMPLEXITY_PRESETS["medium"]
+    )
+    budget = BudgetConfig(
+        max_run_tokens=state.get("max_run_tokens") or preset["max_run_tokens"],
+        max_stage_tokens=preset["max_stage_tokens"],
+        max_wall_time_s=state.get("max_wall_time_s") or float(preset["target_seconds"]),
+        max_steps_per_stage=preset["max_steps_per_stage"],
+        max_debug_iterations=preset["max_debug_iterations"],
+        complexity=preset["level"],
+        scope_prompt=preset["scope_prompt"],
+        stage_deadlines_s=dict(preset.get("stage_deadlines_s", {})),
+    )
+    resolved_gates = bool(state.get("approval_gates")) if gates is None else gates
+
+    start_time = time.time()
+
+    # Flip state.json back to "running" before the thread starts: the SSE stream
+    # treats a terminal status as "close the connection", so leaving the stale
+    # "failed" there would make a resumed run look instantly finished.
+    state["status"] = "running"
+    state["current_stage"] = resume_from
+    state["updated_at"] = start_time
+    state.pop("error", None)
+    state_file.write_text(json.dumps(state, indent=2), encoding="utf-8")
+
+    upsert_run(
+        run_id=run_id,
+        idea=idea,
+        status="running",
+        current_stage=resume_from,
+        created_at=state.get("created_at", start_time),
+        updated_at=start_time,
+    )
+
+    thread = threading.Thread(
+        target=_run_pipeline,
+        args=(run_id, idea, resolved_gates, budget, start_time, use_fake, resume_from),
+        daemon=True,
+        name=f"shadowx-resume-{run_id}",
+    )
+    thread.start()
+    return run_id
 
 
 def resolve_approval(run_id: str, decision: str, feedback: str) -> bool:

@@ -45,3 +45,17 @@ Your job is to read all specifications, design documents, and implemented source
 - **Anti-Loops**: If an example command fails, adjust the documentation or command syntax instead of repeatedly re-executing.
 - **Anti-Conflicts**: You can ONLY write to `README.md` and `docs/`. Never edit `src/` or `tests/`.
 - **Mandatory Command Verification**: You MUST execute `run_command` to test at least one usage example before finishing.
+
+---
+
+## Turn Budget Contract (highest priority)
+This stage runs on a fixed budget of ~3 turns, so these rules override anything above
+that conflicts:
+1. **Batch, never drip.** Write `README.md` and `docs/changelog.md` in the SAME reply,
+   together with the single `run_command` verification call.
+2. **Read selectively.** List `src/` once and read only the modules you actually
+   document. Do not re-read the full requirements set.
+3. **Conclude immediately.** Call `finish(summary)` as soon as both files exist.
+4. **Stay concise.** `README.md` under 700 words. Document only features that exist in
+   `src/` — no speculative flags or commands.
+

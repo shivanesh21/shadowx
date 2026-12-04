@@ -17,51 +17,64 @@ COMPLEXITY_PRESETS = {
     "easy": {
         "level": "easy",
         "label": "Easy",
-        "target_seconds": 300,
-        "time_estimate": "3–5 mins",
+        "target_seconds": 180,
+        "time_estimate": "2–3 mins",
         "max_run_tokens": 30_000,
         "max_stage_tokens": 15_000,
-        "max_steps_per_stage": 8,
+        "max_steps_per_stage": 3,
         "max_debug_iterations": 1,
         "scope_desc": "Minimal single-file implementation, fast path, 1 debug iteration max.",
         "scope_prompt": (
             "CRITICAL SCOPE DIRECTIVE (EASY PRESET): Keep implementation strictly minimal. "
             "Write the simplest working solution in a single source file under src/. "
             "Avoid complex abstractions, unnecessary helpers, or non-essential edge cases. "
-            "Keep tests concise (1-2 tests). Target completion within 5 minutes."
+            "Keep tests concise (1-2 tests). Target completion within 3 minutes."
         ),
+        "stage_deadlines_s": {
+            "ANALYSIS": 30.0, "DESIGN": 30.0, "CODING": 60.0, "TESTING": 40.0,
+            "DEBUGGING": 40.0, "REVIEW": 25.0, "DOCS": 25.0,
+        },
     },
     "medium": {
         "level": "medium",
         "label": "Medium",
-        "target_seconds": 450,
-        "time_estimate": "6–8 mins",
-        "max_run_tokens": 75_000,
-        "max_stage_tokens": 35_000,
-        "max_steps_per_stage": 15,
+        "target_seconds": 240,
+        "time_estimate": "3–4 mins",
+        "max_run_tokens": 60_000,
+        "max_stage_tokens": 30_000,
+        "max_steps_per_stage": 4,
         "max_debug_iterations": 2,
         "scope_desc": "Standard modular architecture, happy path + core error handling, up to 2 debug iterations.",
         "scope_prompt": (
             "CRITICAL SCOPE DIRECTIVE (MEDIUM PRESET): Follow standard clean architecture. "
             "Implement primary functional requirements with clean modular separation and basic error handling. "
-            "Write comprehensive tests verifying acceptance criteria. Up to 2 debug iterations allowed."
+            "Write comprehensive tests verifying acceptance criteria. Up to 2 debug iterations allowed. "
+            "Target completion within 4 minutes."
         ),
+        "stage_deadlines_s": {
+            "ANALYSIS": 40.0, "DESIGN": 40.0, "CODING": 85.0, "TESTING": 50.0,
+            "DEBUGGING": 50.0, "REVIEW": 35.0, "DOCS": 35.0,
+        },
     },
     "hard": {
         "level": "hard",
         "label": "Hard",
-        "target_seconds": 600,
-        "time_estimate": "9–12 mins",
-        "max_run_tokens": 120_000,
-        "max_stage_tokens": 50_000,
-        "max_steps_per_stage": 20,
+        "target_seconds": 300,
+        "time_estimate": "4–5 mins",
+        "max_run_tokens": 90_000,
+        "max_stage_tokens": 40_000,
+        "max_steps_per_stage": 6,
         "max_debug_iterations": 4,
         "scope_desc": "Full production-grade modular design, edge cases, validation, up to 4 debug iterations.",
         "scope_prompt": (
             "CRITICAL SCOPE DIRECTIVE (HARD PRESET): Produce a production-grade, highly robust implementation. "
             "Cover edge cases, strict input validation, clear domain separation, and comprehensive test suites. "
-            "Up to 4 debug iterations allowed."
+            "Up to 4 debug iterations allowed. Target completion within 5 minutes."
         ),
+        "stage_deadlines_s": {
+            "ANALYSIS": 50.0, "DESIGN": 50.0, "CODING": 110.0, "TESTING": 60.0,
+            "DEBUGGING": 60.0, "REVIEW": 40.0, "DOCS": 40.0,
+        },
     },
 }
 

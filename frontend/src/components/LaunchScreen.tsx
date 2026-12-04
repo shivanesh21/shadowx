@@ -281,7 +281,7 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({
                   </span>
                   <span className="text-xs font-mono font-semibold text-gray-200 flex items-center gap-1">
                     <Clock className="w-3.5 h-3.5 text-emerald-400" />
-                    ~3–5 min
+                    ~2–3 min
                   </span>
                 </div>
                 <p className="text-[11px] text-gray-400 leading-snug mb-2">
@@ -315,14 +315,14 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({
                   </span>
                   <span className="text-xs font-mono font-semibold text-gray-200 flex items-center gap-1">
                     <Clock className="w-3.5 h-3.5 text-indigo-400" />
-                    ~6–8 min
+                    ~3–4 min
                   </span>
                 </div>
                 <p className="text-[11px] text-gray-400 leading-snug mb-2">
                   Standard modular architecture, 2 debug iterations. Recommended.
                 </p>
                 <div className="flex items-center gap-2 text-[10px] text-gray-500 font-mono">
-                  <span>75k tokens</span>
+                  <span>60k tokens</span>
                   <span>•</span>
                   <span>Max 2 repairs</span>
                 </div>
@@ -349,14 +349,14 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({
                   </span>
                   <span className="text-xs font-mono font-semibold text-gray-200 flex items-center gap-1">
                     <Clock className="w-3.5 h-3.5 text-rose-400" />
-                    ~9–12 min
+                    ~4–5 min
                   </span>
                 </div>
                 <p className="text-[11px] text-gray-400 leading-snug mb-2">
                   Production-grade modular design, edge cases, up to 4 debug iterations.
                 </p>
                 <div className="flex items-center gap-2 text-[10px] text-gray-500 font-mono">
-                  <span>120k tokens</span>
+                  <span>90k tokens</span>
                   <span>•</span>
                   <span>Max 4 repairs</span>
                 </div>

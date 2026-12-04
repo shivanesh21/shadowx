@@ -76,3 +76,16 @@ A machine-validated JSON file adhering strictly to this schema:
 4. Call the `finish` tool with:
    - `summary`: High-level summary of the architectural design.
    - `artifacts`: `{"design_md": "docs/design.md", "design_json": "docs/design.json"}`
+
+---
+
+## Turn Budget Contract (highest priority)
+Both requirements files are ALREADY inlined in your task prompt. This stage runs on a
+fixed budget of 2–4 turns, so these rules override anything above that conflicts:
+1. **Do not re-read inlined specs.** Never call `read_file` on `docs/requirements.md` or
+   `docs/requirements.json` — the content is already in your prompt.
+2. **Batch, never drip.** Put BOTH `write_file` calls (design.md and design.json) in the
+   SAME reply, then call `finish` in the next reply.
+3. **Conclude immediately.** As soon as both files exist, call `finish(summary)`.
+4. **Stay concise.** `docs/design.md` under 700 words; at most 5 module entries in
+   `design.json`. A small, correct design beats an elaborate one.

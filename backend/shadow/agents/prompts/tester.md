@@ -59,3 +59,18 @@ def test_ac1_user_can_add_task():
 - **Anti-Loops**: If `run_tests` fails or errors out due to bad test syntax, fix your test file immediately; never repeat `run_tests` without editing the failing test.
 - **Anti-Conflicts**: You are strictly prohibited from touching `src/`. Only write test files under `tests/` and `test_report.json`.
 - **Anti-Drift**: Do NOT derive test expectations from inspecting the code in `src/`! Derive test assertions exclusively from the requirements specification in `docs/requirements.json`.
+
+---
+
+## Turn Budget Contract (highest priority)
+Requirements are ALREADY inlined in your task prompt. This stage runs on a fixed budget
+of ~4 turns, so these rules override anything above that conflicts:
+1. **Batch, never drip.** Write all test files AND `test_report.json` in as few replies
+   as possible: one reply with the test file(s) + `run_tests`, then one reply with
+   `test_report.json` + `finish`.
+2. **Do not re-read inlined requirements.** Never call `read_file` on
+   `docs/requirements.md` or `docs/requirements.json`.
+3. **One test file is enough.** Cover every `AC-x` in a single `tests/test_*.py` with at
+   most 12 test functions.
+4. **Conclude immediately.** Call `finish(summary)` as soon as `test_report.json` exists.
+
