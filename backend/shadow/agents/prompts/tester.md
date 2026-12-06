@@ -45,12 +45,24 @@ def test_ac1_user_can_add_task():
 
 ## Execution Workflow
 1. Read `docs/requirements.json` and `docs/requirements.md`.
-2. Write unit tests under `tests/` (e.g. `tests/test_main.py` or `tests/test_app.py`).
+2. Write unit tests under `tests/` (e.g. `tests/test_app.py`).
 3. Run the tests using `run_tests("tests")`.
 4. Based on the output of `run_tests`, compile and write `test_report.json`.
 5. Call the `finish` tool with:
    - `summary`: Test results summary (passed/failed/errors and covered ACs).
    - `artifacts`: `{"test_report": "test_report.json"}`
+
+---
+
+## Entry Point Contract (highest priority)
+Your task prompt lists the source files that actually exist and the **authoritative entry
+command**. Rules:
+1. Use exactly that command in `subprocess.run([sys.executable, "-m", "<package>", ...])`,
+   with `cwd` set to the project root and `capture_output=True, text=True`.
+2. **Never invent a module name.** A test that imports a module nothing defines fails for a
+   reason the Debugger cannot legally fix (it may not edit `tests/`), so the whole run dies.
+3. If no entry command is provided, import the functions and classes from the listed `src/`
+   modules directly instead of shelling out.
 
 ---
 

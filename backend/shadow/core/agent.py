@@ -532,6 +532,12 @@ class Agent:
             if self.is_finished:
                 break
 
+        # Exhausting the turn budget is a stop reason, not a silent end. The orchestrator
+        # treats "no finish, no reason" as a failed stage even when the artifacts on
+        # disk are valid and schema-checked, which fails work that is actually done.
+        if not self.is_finished and not stop_reason and steps_taken >= max_turns:
+            stop_reason = f"Turn budget exhausted ({steps_taken}/{max_turns} turns)"
+
         summary = self.finish_summary or final_text_response or "Task complete."
         return AgentResult(
             agent_name=self.spec.name,

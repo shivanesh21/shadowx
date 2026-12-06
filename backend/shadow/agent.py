@@ -114,7 +114,7 @@ def build_provider() -> LLMProvider:
             if entered:
                 api_key = entered
                 os.environ["GEMINI_API_KEY"] = api_key
-                Path(".env").write_text(f"GEMINI_API_KEY={api_key}\nMODEL_NAME=gemini-3.8-flash\n", encoding="utf-8")
+                Path(".env").write_text(f"GEMINI_API_KEY={api_key}\nMODEL_NAME=gemini-3.5-flash-lite\n", encoding="utf-8")
                 console.print("[green]Saved API key to .env for future runs.[/green]\n")
         except Exception:
             pass
@@ -124,7 +124,7 @@ def build_provider() -> LLMProvider:
             "GEMINI_API_KEY is not set. Add it to a .env file or run: $env:GEMINI_API_KEY='your_key'"
         )
 
-    model_name = os.environ.get("MODEL_NAME", "gemini-3.8-flash")
+    model_name = os.environ.get("MODEL_NAME", "gemini-3.5-flash-lite")
     return GeminiProvider(api_key=api_key, default_model=model_name)
 
 

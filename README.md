@@ -74,6 +74,10 @@ Create a `.env` file in the root folder:
 ```env
 GEMINI_API_KEY=your-gemini-api-key-here
 MODEL_NAME=gemini-3.5-flash-lite
+
+# Optional: keys from separate Google projects triple the free-tier request quota
+# GEMINI_API_KEY_2=your-second-project-key
+# GEMINI_API_KEY_3=your-third-project-key
 ```
 
 *(If not provided, ShadowX will prompt you interactively on first launch).*
@@ -113,6 +117,57 @@ python -m pipeline.orchestrator --resume <run_id>
 
 Completed stages are not repeated, so a resume costs only the remaining work.
 
+### Choosing a Model
+
+The default is `gemini-3.5-flash-lite`. It is the only model measured on this key that
+combines newest-generation output quality with interactive latency:
+
+| Model | Measured (this key) | Time scale | Notes |
+|---|---|---|---|
+| **`gemini-3.5-flash-lite`** *(default)* | **0.7 s** one-word reply, **2.5 s** for a 400-word doc, 0.7 s tool call | ×1 | Free tier: 15 requests/min; rejects `thinkingConfig` with a 400, so no config is sent |
+| `gemini-3.1-flash-lite` | 1.8 s for 224 tokens (~123 tok/s) | ×1 | Previous fast baseline |
+| `gemini-3.5-flash` | 17–66 s per call, occasional >150 s timeout | ×4 | Correct, but slow; a medium run gets a ~16-minute clock |
+| `gemini-4-hydrogen` | 20–85 s per call **plus ~900 hidden thinking tokens** | ×3 | Ignores `thinkingBudget: 0`; free tier allows only **20 requests/day** |
+
+How ShadowX adapts to whichever model you configure:
+
+1. **Clock scaling** — per-stage deadlines and the run budget are multiplied by the
+   model's measured time scale, and an explicit `max_time` always wins.
+2. **Transport timeout** — the HTTP timeout is `45 s × scale`, so a healthy slow call is
+   not aborted and retried as if the service were down.
+3. **Thinking control** — lite models reject any `thinkingConfig` (400 "invalid
+   argument"), so none is sent for them; a rejection from any other model is retried once
+   without the knob instead of failing the stage.
+4. **Output caps** — hidden thinking tokens count against `max_output_tokens`, so a reply
+   cut off with no visible output is retried with a doubled cap (max twice).
+5. **Daily-quota 429** — a reset hint longer than 120 s is never slept out. The run stops
+   immediately with a resumable error ("resets in about 2h39m") instead of hanging.
+6. **Request pacing** — the free tier allows **15 requests per minute** per model, while a
+   run makes 14–20 calls. Calls are spaced at `60 / 15 + 0.2 ≈ 4.2 s`, because a 4 s pause
+   is far cheaper than a 429 stall plus a stage retry.
+7. **Key rotation** — extra keys from *separate Google projects* each get their own quota.
+   Put them in `.env` as `GEMINI_API_KEY_2`, `GEMINI_API_KEY_3`, ... and the provider
+   rotates round-robin, pacing each key independently (3 keys ≈ 45 requests/minute, measured
+   at 50 calls/minute). A key that answers 429 is parked for its own retry window and
+   skipped; a key on a daily limit is abandoned in favour of one that still has quota.
+
+```env
+GEMINI_API_KEY=first-project-key
+GEMINI_API_KEY_2=second-project-key
+GEMINI_API_KEY_3=third-project-key
+```
+
+Keys from the **same** project share one quota, so they add nothing.
+
+To trade latency for a larger model:
+
+```env
+MODEL_NAME=gemini-3.5-flash
+```
+
+The launch screen reads the resulting time estimate from `/estimate`, so the cards show
+the real expected duration for the configured model instead of a fixed 2–3 minutes.
+
 ---
 
 ## 🧪 Running Unit Tests
@@ -123,7 +178,7 @@ The test suite requires no network or Gemini API keys to run unit tests:
 python -m pytest tests/ -v
 ```
 
-All 27 tests validate:
+All 170 tests (2 skipped) validate:
 - Path traversal & escape prevention
 - Environment scrubbing
 - `edit_file` uniqueness and unified diff generation

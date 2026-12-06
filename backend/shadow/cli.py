@@ -194,7 +194,14 @@ def main():
             console.print("[bold red]Error:[/bold red] --factory requires an idea, e.g. shadowx --factory 'CLI todo app'")
             sys.exit(1)
         from pipeline.orchestrator import run_factory, BudgetConfig
-        budget = BudgetConfig(max_run_tokens=args.max_tokens, max_wall_time_s=args.max_time)
+        from shadow.core.llm import configured_model, model_time_scale
+        budget = BudgetConfig(
+            max_run_tokens=args.max_tokens,
+            max_wall_time_s=args.max_time,
+            # A reasoning-mandatory model needs a proportionally longer stage clock,
+            # otherwise every stage dies mid-turn on the default deadlines.
+            time_scale=model_time_scale(configured_model()),
+        )
         run_factory(
             idea=args.task or "",
             approval_gates=args.gates,

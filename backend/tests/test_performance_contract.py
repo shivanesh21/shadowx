@@ -18,7 +18,7 @@ import pytest
 
 from shadow.core.agent import Agent, AgentSpec, FINAL_TURN_NUDGE
 from shadow.core.event_bus import EventBus
-from shadow.core.llm import FakeLLMProvider, FunctionCallData, LLMResponse
+from shadow.core.llm import FakeLLMProvider, FunctionCallData, LLMResponse, model_time_scale
 from shadow.tools.registry import ALL_TOOL_DECLARATIONS
 from pipeline.orchestrator import BudgetConfig, Orchestrator
 from pipeline.estimator import COMPLEXITY_PRESETS
@@ -250,3 +250,41 @@ def test_presets_stay_inside_the_time_window(level: str):
     assert preset["stage_deadlines_s"], "presets must declare per-stage deadlines"
     # No single stage may be allowed to consume the entire run budget twice over.
     assert max(preset["stage_deadlines_s"].values()) <= preset["target_seconds"]
+
+
+def test_fast_models_keep_the_advertised_clock():
+    assert model_time_scale("gemini-3.1-flash-lite") == 1.0
+    assert model_time_scale("gemini-flash-latest") == 1.0
+    # A lite model stays fast whatever its version number.
+    assert model_time_scale("gemini-3.5-flash-lite") == 1.0
+
+
+def test_slow_models_get_a_longer_clock():
+    """
+    Measured on this key: 3.5-flash answers in 17-66 s and hydrogen takes 20-85 s plus
+    hidden thinking. Neither can share a clock written for flash-lite (1.8 s).
+    """
+    assert model_time_scale("gemini-3.5-flash") > 1.0
+    assert model_time_scale("gemini-4-hydrogen") > 1.0
+    assert model_time_scale("gemini-4-neon") == model_time_scale("gemini-4-hydrogen")
+
+
+def test_scaled_deadlines_grow_with_the_model():
+    preset = COMPLEXITY_PRESETS["medium"]
+    fast = BudgetConfig(stage_deadlines_s=dict(preset["stage_deadlines_s"]))
+    slow = BudgetConfig(stage_deadlines_s=dict(preset["stage_deadlines_s"]), time_scale=3.0)
+
+    assert fast.stage_deadline("ANALYSIS") == preset["stage_deadlines_s"]["ANALYSIS"]
+    assert slow.stage_deadline("ANALYSIS") == pytest.approx(
+        preset["stage_deadlines_s"]["ANALYSIS"] * 3
+    )
+    # Stretching a clock must not reorder the stages.
+    assert list(slow.stage_deadlines_s) == list(fast.stage_deadlines_s)
+
+
+def test_output_caps_leave_room_for_hidden_reasoning():
+    """Thinking tokens come out of the same cap, so the cap must exceed them."""
+    budget = BudgetConfig()
+
+    assert budget.doc_max_output_tokens >= 3000
+    assert budget.code_max_output_tokens >= 8000
