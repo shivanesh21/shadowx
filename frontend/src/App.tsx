@@ -34,6 +34,7 @@ import {
   subscribeToEvents,
   getZipDownloadUrl,
   fetchRawEvents,
+  exportRun,
 } from './api/client';
 import {
   Octagon,
@@ -45,6 +46,8 @@ import {
   FileCheck,
   Download,
   RotateCcw,
+  FolderOutput,
+  CheckCircle2,
 } from 'lucide-react';
 
 export type SubTab = 'overview' | 'artifacts' | 'code' | 'tests' | 'traceability';
@@ -66,6 +69,7 @@ export const App: React.FC = () => {
   const [isStarting, setIsStarting] = useState<boolean>(false);
   const [isCancelling, setIsCancelling] = useState<boolean>(false);
   const [isResuming, setIsResuming] = useState<boolean>(false);
+  const [isExporting, setIsExporting] = useState<boolean>(false);
   const [resumeError, setResumeError] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
 
@@ -358,6 +362,7 @@ export const App: React.FC = () => {
         status: 'running',
         tokens: 0,
         cost_usd: 0,
+        output_dir: params.output_dir,
         created_at: Date.now() / 1000,
         updated_at: Date.now() / 1000,
       };
@@ -409,6 +414,29 @@ export const App: React.FC = () => {
       setResumeError(err.message || 'Failed to resume run');
     } finally {
       setIsResuming(false);
+    }
+  };
+
+  const handleExportRun = async () => {
+    if (!runState || isExporting) return;
+    setIsExporting(true);
+    setResumeError(null);
+    try {
+      const info = await exportRun(runState.run_id, runState.output_dir);
+      setRunState((prev) =>
+        prev
+          ? {
+              ...prev,
+              exported_path: info.exported_path,
+              launch_script: info.launch_script,
+              entry_command: info.entry_command,
+            }
+          : null
+      );
+    } catch (err: any) {
+      setResumeError(err.message || 'Failed to export run');
+    } finally {
+      setIsExporting(false);
     }
   };
 
@@ -484,9 +512,25 @@ export const App: React.FC = () => {
                 <p className="text-sm font-semibold text-white">
                   "{runState.idea}"
                 </p>
+                {runState.exported_path && (
+                  <p className="text-[11px] text-emerald-400 font-mono mt-1 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Exported to: {runState.exported_path} (run launch.bat)</span>
+                  </p>
+                )}
               </div>
 
               <div className="flex items-center gap-3">
+                <button
+                  onClick={handleExportRun}
+                  disabled={isExporting || runState.status === 'running'}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-950/60 hover:bg-cyan-900/50 text-cyan-300 border border-cyan-700/60 flex items-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  title="Export app folder and launch.bat to Desktop/shadowx-apps (or configured folder)"
+                >
+                  <FolderOutput className="w-3.5 h-3.5" />
+                  <span>{isExporting ? 'Exporting...' : runState.exported_path ? 'Re-export App' : 'Export to Folder'}</span>
+                </button>
+
                 <a
                   href={getZipDownloadUrl(runState.run_id)}
                   download

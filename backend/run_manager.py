@@ -19,7 +19,9 @@ from typing import Optional
 
 from pipeline.orchestrator import Orchestrator, BudgetConfig, Stage
 from pipeline.estimator import COMPLEXITY_PRESETS
+from shadow.core.llm import configured_model, model_time_scale
 from backend.database import init_db, upsert_run, get_run
+from backend.exporter import export_run_workspace, DEFAULT_EXPORT_DIR
 
 # -----------------------------------------------------------------
 # Global singleton state — intentionally simple (one active run max)
@@ -101,7 +103,9 @@ def _sync_to_db(run_id: str, idea: str, start_time: float) -> None:
         debug_iterations=0,
         tests_passed=tests_passed,
         total_tests=total_tests,
-        error=None,
+        error=state.get("error"),
+        output_dir=state.get("output_dir"),
+        exported_path=state.get("exported_path"),
     )
 
 
@@ -235,6 +239,7 @@ def _run_pipeline(
     start_time: float,
     use_fake: bool,
     resume_from: Optional[str] = None,
+    output_dir: Optional[str] = None,
 ) -> None:
     """
     Thread target: creates Orchestrator, runs the pipeline, syncs to DB.
@@ -269,17 +274,47 @@ def _run_pipeline(
         )
 
         # Remember how this run was configured so /resume can rebuild the budget.
-        orch.context.set_meta({
+        meta: dict = {
             "complexity": budget.complexity,
             "max_run_tokens": budget.max_run_tokens,
             "max_wall_time_s": budget.max_wall_time_s,
             "approval_gates": gates,
-        })
+        }
+        if output_dir:
+            meta["output_dir"] = output_dir
+        orch.context.set_meta(meta)
 
         if resume_from:
             orch.execute_pipeline(start_from_stage=Stage(resume_from))
         else:
             orch.execute_pipeline()
+
+        # Auto-export finished runs when an output folder was configured.
+        state_file = RUNS_DIR / run_id / "state.json"
+        if state_file.exists():
+            try:
+                state = json.loads(state_file.read_text(encoding="utf-8"))
+                target_out = output_dir or state.get("output_dir")
+                if state.get("status") == "done" and target_out:
+                    export_info = export_run_workspace(
+                        workspace=RUNS_DIR / run_id / "workspace",
+                        output_dir=target_out,
+                        idea=idea,
+                        run_id=run_id,
+                    )
+                    state["exported_path"] = export_info["exported_path"]
+                    state["launch_script"] = export_info["launch_script"]
+                    state["entry_command"] = export_info["entry_command"]
+                    state["updated_at"] = time.time()
+                    state_file.write_text(json.dumps(state, indent=2), encoding="utf-8")
+            except Exception as exp_exc:
+                try:
+                    state = json.loads(state_file.read_text(encoding="utf-8"))
+                    state["export_error"] = str(exp_exc)
+                    state_file.write_text(json.dumps(state, indent=2), encoding="utf-8")
+                except Exception:
+                    pass
+
         _sync_to_db(run_id, idea, start_time)
 
     except Exception as exc:
@@ -311,6 +346,7 @@ def start_run(
     max_time: Optional[float] = None,
     use_fake: bool = False,
     complexity: str = "medium",
+    output_dir: Optional[str] = None,
 ) -> str:
     """
     Launch a pipeline run in a background thread.
@@ -333,7 +369,13 @@ def start_run(
 
     preset = COMPLEXITY_PRESETS.get(complexity.lower(), COMPLEXITY_PRESETS["medium"])
     resolved_max_tokens = max_tokens if max_tokens is not None else preset["max_run_tokens"]
-    resolved_max_time = max_time if max_time is not None else float(preset["target_seconds"])
+    # A reasoning-mandatory model gets proportionally more clock. Without this the
+    # 40s stage deadlines are unreachable and every stage dies mid-turn even though
+    # the model is healthy. An explicit max_time is a deliberate override, so it wins.
+    scale = model_time_scale(configured_model())
+    resolved_max_time = (
+        max_time if max_time is not None else float(preset["target_seconds"]) * scale
+    )
 
     budget = BudgetConfig(
         max_run_tokens=resolved_max_tokens,
@@ -344,8 +386,10 @@ def start_run(
         complexity=preset["level"],
         scope_prompt=preset["scope_prompt"],
         stage_deadlines_s=dict(preset.get("stage_deadlines_s", {})),
+        time_scale=scale,
     )
     start_time = time.time()
+    clean_output_dir = output_dir.strip() if output_dir and output_dir.strip() else None
 
     # Insert a placeholder row immediately so GET /runs shows it at once.
     upsert_run(
@@ -355,11 +399,13 @@ def start_run(
         current_stage="IDLE",
         created_at=start_time,
         updated_at=start_time,
+        output_dir=clean_output_dir,
     )
 
     thread = threading.Thread(
         target=_run_pipeline,
         args=(run_id, idea, gates, budget, start_time, use_fake),
+        kwargs={"output_dir": clean_output_dir} if clean_output_dir else {},
         daemon=True,
         name=f"shadowx-run-{run_id}",
     )
@@ -426,10 +472,13 @@ def resume_run(run_id: str, gates: Optional[bool] = None, use_fake: bool = False
         _active_run_id = run_id
         _cancel_flags[run_id] = threading.Event()
 
-    # Rebuild the budget from what the original run recorded.
+    # Rebuild the budget from what the original run recorded. max_wall_time_s was
+    # already model-scaled when the run started, so only the per-stage deadlines get
+    # scaled here — scaling both would double-count.
     preset = COMPLEXITY_PRESETS.get(
         str(state.get("complexity", "medium")).lower(), COMPLEXITY_PRESETS["medium"]
     )
+    scale = model_time_scale(configured_model())
     budget = BudgetConfig(
         max_run_tokens=state.get("max_run_tokens") or preset["max_run_tokens"],
         max_stage_tokens=preset["max_stage_tokens"],
@@ -439,6 +488,7 @@ def resume_run(run_id: str, gates: Optional[bool] = None, use_fake: bool = False
         complexity=preset["level"],
         scope_prompt=preset["scope_prompt"],
         stage_deadlines_s=dict(preset.get("stage_deadlines_s", {})),
+        time_scale=scale,
     )
     resolved_gates = bool(state.get("approval_gates")) if gates is None else gates
 
@@ -470,6 +520,71 @@ def resume_run(run_id: str, gates: Optional[bool] = None, use_fake: bool = False
     )
     thread.start()
     return run_id
+
+
+def export_run(run_id: str, output_dir: Optional[str] = None) -> dict[str, str]:
+    """
+    Export a run's workspace to `output_dir` (or DEFAULT_EXPORT_DIR) and record
+    the destination in state.json and SQLite.
+    """
+    run_dir = RUNS_DIR / run_id
+    workspace = run_dir / "workspace"
+    if not workspace.is_dir():
+        raise FileNotFoundError(f"Workspace for run '{run_id}' not found")
+
+    state_file = run_dir / "state.json"
+    state: dict = {}
+    if state_file.is_file():
+        try:
+            state = json.loads(state_file.read_text(encoding="utf-8"))
+        except Exception:
+            state = {}
+
+    db_row = get_run(run_id) or {}
+    idea = state.get("idea") or db_row.get("idea") or run_id
+    target_dir = (
+        output_dir.strip()
+        if output_dir and output_dir.strip()
+        else (state.get("output_dir") or str(DEFAULT_EXPORT_DIR))
+    )
+
+    info = export_run_workspace(
+        workspace=workspace,
+        output_dir=target_dir,
+        idea=idea,
+        run_id=run_id,
+    )
+
+    now = time.time()
+    if state_file.is_file():
+        state["output_dir"] = target_dir
+        state["exported_path"] = info["exported_path"]
+        state["launch_script"] = info["launch_script"]
+        state["entry_command"] = info["entry_command"]
+        state.pop("export_error", None)
+        state["updated_at"] = now
+        state_file.write_text(json.dumps(state, indent=2), encoding="utf-8")
+
+    init_db()
+    upsert_run(
+        run_id=run_id,
+        idea=idea,
+        status=state.get("status") or db_row.get("status") or "done",
+        current_stage=state.get("current_stage") or db_row.get("current_stage") or "DONE",
+        created_at=state.get("created_at") or db_row.get("created_at") or now,
+        updated_at=now,
+        duration_seconds=db_row.get("duration_seconds", 0.0) or 0.0,
+        total_tokens=state.get("tokens", db_row.get("total_tokens", 0)) or 0,
+        cost_usd=round(state.get("cost_usd", db_row.get("cost_usd", 0.0)) or 0.0, 6),
+        debug_iterations=db_row.get("debug_iterations", 0) or 0,
+        tests_passed=db_row.get("tests_passed", 0) or 0,
+        total_tests=db_row.get("total_tests", 0) or 0,
+        error=state.get("error"),
+        output_dir=target_dir,
+        exported_path=info["exported_path"],
+    )
+
+    return {"run_id": run_id, **info}
 
 
 def resolve_approval(run_id: str, decision: str, feedback: str) -> bool:

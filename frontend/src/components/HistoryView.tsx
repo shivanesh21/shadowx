@@ -4,9 +4,9 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { fetchRuns, deleteRun } from '../api/client';
+import { fetchRuns, deleteRun, exportRun } from '../api/client';
 import { RunState } from '../types';
-import { RefreshCw, Download, Eye, CheckCircle2, XCircle, Ban, Loader2, Clock, Zap, DollarSign, Play, Trash2 } from 'lucide-react';
+import { RefreshCw, Download, Eye, CheckCircle2, XCircle, Ban, Loader2, Clock, Zap, DollarSign, Play, Trash2, FolderOutput } from 'lucide-react';
 
 interface HistoryViewProps {
   /** Called when the user clicks "View Run" for a finished run. */
@@ -54,6 +54,8 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onViewRun, onRerun, on
   const [error, setError]   = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [confirmId, setConfirmId]   = useState<string | null>(null);
+  const [exportingId, setExportingId] = useState<string | null>(null);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
 
   const load = () => {
     setLoading(true);
@@ -65,6 +67,23 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onViewRun, onRerun, on
   };
 
   useEffect(load, []);
+
+  const handleExport = async (run: RunState) => {
+    setExportingId(run.run_id);
+    setError(null);
+    setExportNotice(null);
+    try {
+      const res = await exportRun(run.run_id, run.output_dir);
+      setRuns((prev) =>
+        prev.map((r) => (r.run_id === run.run_id ? { ...r, exported_path: res.exported_path } : r))
+      );
+      setExportNotice(`Exported to ${res.exported_path} (launch.bat ready)`);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setExportingId(null);
+    }
+  };
 
   const handleDelete = async (runId: string) => {
     setDeletingId(runId);
@@ -102,6 +121,14 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onViewRun, onRerun, on
       {error && (
         <div className="rounded-xl bg-rose-950/40 border border-rose-800/50 p-4 text-sm text-rose-300">
           {error}
+        </div>
+      )}
+
+      {/* Export confirmation */}
+      {exportNotice && (
+        <div className="rounded-xl bg-emerald-950/40 border border-emerald-800/50 p-3.5 text-xs text-emerald-300 font-mono flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{exportNotice}</span>
         </div>
       )}
 
@@ -216,6 +243,18 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onViewRun, onRerun, on
                       >
                         <Download className="w-3.5 h-3.5" />
                       </a>
+                      <button
+                        onClick={() => handleExport(run)}
+                        disabled={exportingId === run.run_id || run.status === 'running'}
+                        className={`p-1.5 rounded-md border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                          run.exported_path
+                            ? 'bg-cyan-900/70 text-cyan-200 border-cyan-600/60 hover:bg-cyan-800'
+                            : 'bg-cyan-950/60 text-cyan-300 border-cyan-800/50 hover:bg-cyan-900'
+                        }`}
+                        title={run.exported_path ? `Exported: ${run.exported_path} (click to refresh)` : 'Export app to Desktop/shadowx-apps'}
+                      >
+                        <FolderOutput className={`w-3.5 h-3.5 ${exportingId === run.run_id ? 'animate-pulse' : ''}`} />
+                      </button>
                       {onRerun && (
                         <button
                           onClick={() => onRerun(run.idea)}

@@ -40,14 +40,20 @@ def init_db() -> None:
                 debug_iterations INTEGER DEFAULT 0,
                 tests_passed     INTEGER DEFAULT 0,
                 total_tests      INTEGER DEFAULT 0,
-                error            TEXT
+                error            TEXT,
+                output_dir       TEXT,
+                exported_path    TEXT
             )
         """)
-        # Schema migration: ensure cost_usd column exists if table pre-dates it
+        # Schema migrations for columns added after initial schema
         cursor = conn.execute("PRAGMA table_info(runs)")
         cols = {row["name"] for row in cursor.fetchall()}
         if "cost_usd" not in cols:
             conn.execute("ALTER TABLE runs ADD COLUMN cost_usd REAL DEFAULT 0.0")
+        if "output_dir" not in cols:
+            conn.execute("ALTER TABLE runs ADD COLUMN output_dir TEXT")
+        if "exported_path" not in cols:
+            conn.execute("ALTER TABLE runs ADD COLUMN exported_path TEXT")
         conn.commit()
 
 
@@ -65,6 +71,8 @@ def upsert_run(
     tests_passed: int = 0,
     total_tests: int = 0,
     error: Optional[str] = None,
+    output_dir: Optional[str] = None,
+    exported_path: Optional[str] = None,
 ) -> None:
     """Insert a new run or update all mutable fields of an existing one."""
     with _connect() as conn:
@@ -73,8 +81,9 @@ def upsert_run(
                 run_id, idea, status, current_stage,
                 created_at, updated_at, duration_seconds,
                 total_tokens, cost_usd, debug_iterations,
-                tests_passed, total_tests, error
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                tests_passed, total_tests, error,
+                output_dir, exported_path
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(run_id) DO UPDATE SET
                 status           = excluded.status,
                 current_stage    = excluded.current_stage,
@@ -85,12 +94,15 @@ def upsert_run(
                 debug_iterations = excluded.debug_iterations,
                 tests_passed     = excluded.tests_passed,
                 total_tests      = excluded.total_tests,
-                error            = excluded.error
+                error            = excluded.error,
+                output_dir       = COALESCE(excluded.output_dir, runs.output_dir),
+                exported_path    = COALESCE(excluded.exported_path, runs.exported_path)
         """, (
             run_id, idea, status, current_stage,
             created_at, updated_at, duration_seconds,
             total_tokens, cost_usd, debug_iterations,
             tests_passed, total_tests, error,
+            output_dir, exported_path,
         ))
         conn.commit()
 

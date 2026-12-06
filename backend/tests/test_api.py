@@ -296,3 +296,66 @@ class TestZipExport:
         assert resp.headers["content-type"] == "application/zip"
         assert len(resp.content) > 0
 
+
+class TestFolderExport:
+    def test_get_default_export_dir(self, client):
+        resp = client.get("/runs/config/export-dir")
+        assert resp.status_code == 200
+        assert "default_export_dir" in resp.json()
+        assert resp.json()["default_export_dir"]
+
+    def test_export_unknown_run_returns_404(self, client):
+        resp = client.post("/runs/nonexistent/export", json={"output_dir": "unused"})
+        assert resp.status_code == 404
+
+    def test_manual_export_creates_folder_and_launch_bat(self, client, tmp_path):
+        rid = "export-manual-1"
+        ws = tmp_path / "runs" / rid / "workspace"
+        (ws / "src").mkdir(parents=True)
+        (ws / "src" / "calculator.py").write_text(
+            'if __name__ == "__main__":\n    print("calc")\n',
+            encoding="utf-8",
+        )
+        (tmp_path / "runs" / rid / "state.json").write_text(
+            json.dumps({"run_id": rid, "idea": "Desktop Calc", "status": "done", "current_stage": "DONE"}),
+            encoding="utf-8",
+        )
+
+        export_root = tmp_path / "exported"
+        resp = client.post(f"/runs/{rid}/export", json={"output_dir": str(export_root)})
+        assert resp.status_code == 200
+        body = resp.json()
+        assert Path(body["exported_path"]).is_dir()
+        assert Path(body["launch_script"]).is_file()
+        assert (Path(body["exported_path"]) / "src" / "calculator.py").is_file()
+
+        run_data = client.get(f"/runs/{rid}").json()
+        assert run_data["exported_path"] == body["exported_path"]
+
+    def test_auto_export_on_fake_run_completion(self, client, tmp_path):
+        export_root = tmp_path / "auto_exported"
+        resp = client.post(
+            "/runs",
+            json={
+                "idea": "Build desktop calc",
+                "use_fake": True,
+                "output_dir": str(export_root),
+            },
+        )
+        assert resp.status_code == 201
+        rid = resp.json()["run_id"]
+
+        deadline = time.time() + 10.0
+        run_state = {}
+        while time.time() < deadline:
+            run_state = client.get(f"/runs/{rid}").json()
+            if run_state.get("status") in ("done", "failed", "cancelled") and run_state.get("exported_path"):
+                break
+            time.sleep(0.1)
+
+        assert run_state.get("status") == "done"
+        exported_path = Path(run_state["exported_path"])
+        assert exported_path.is_dir()
+        assert (exported_path / "launch.bat").is_file()
+        assert (exported_path / "src" / "app.py").is_file()
+

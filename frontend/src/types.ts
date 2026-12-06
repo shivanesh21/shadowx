@@ -41,6 +41,10 @@ export interface RunState {
   checkpoints?: Record<string, string>;
   // Set by the orchestrator when a stage fails, so the UI can explain why.
   error?: string;
+  output_dir?: string;
+  exported_path?: string;
+  launch_script?: string;
+  entry_command?: string;
   history?: Array<{
     from: string;
     to: string;
@@ -211,6 +215,14 @@ export interface StartRunParams {
   use_fake?: boolean;
   run_id?: string;
   complexity?: ComplexityLevel;
+  output_dir?: string;
+}
+
+export interface ExportRunResponse {
+  run_id: string;
+  exported_path: string;
+  launch_script: string;
+  entry_command: string;
 }
 
 export interface ArtifactInfo {

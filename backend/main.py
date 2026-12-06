@@ -40,10 +40,12 @@ from backend.run_manager import (
     resume_run,
     rollback_run,
     resolve_approval,
+    export_run,
     get_run_state,
     get_active_run_id,
     RUNS_DIR,
 )
+from backend.exporter import DEFAULT_EXPORT_DIR
 from backend.sse import event_stream
 from shadow.agent import _load_env_file
 
@@ -93,6 +95,11 @@ class StartRunRequest(BaseModel):
     max_time: Optional[float] = Field(None, description="Wall-clock timeout in seconds", gt=0)
     use_fake: bool = Field(False, description="Use FakeLLMProvider (no API key needed; for demos/tests)")
     complexity: str = Field("medium", description="'easy', 'medium', or 'hard'")
+    output_dir: Optional[str] = Field(None, description="Optional folder path to auto-export finished app")
+
+
+class ExportRunRequest(BaseModel):
+    output_dir: Optional[str] = Field(None, description="Target folder (defaults to Desktop/shadowx-apps)")
 
 
 class EstimateRequest(BaseModel):
@@ -124,6 +131,7 @@ def create_run(body: StartRunRequest) -> dict:
             max_time=body.max_time,
             use_fake=body.use_fake,
             complexity=body.complexity,
+            output_dir=body.output_dir,
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
@@ -407,6 +415,27 @@ def download_zip(run_id: str) -> StreamingResponse:
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{run_id}_workspace.zip"'},
     )
+
+
+@app.post("/runs/{run_id}/export")
+def export_run_endpoint(run_id: str, body: Optional[ExportRunRequest] = None) -> dict:
+    """
+    Export the run workspace to a user-specified directory (default: Desktop/shadowx-apps)
+    with a double-clickable launch.bat launcher.
+    """
+    target_dir = body.output_dir if body else None
+    try:
+        return export_run(run_id, output_dir=target_dir)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Export failed: {exc}")
+
+
+@app.get("/runs/config/export-dir")
+def get_default_export_dir() -> dict:
+    """Return the default Desktop export directory for the Launch UI."""
+    return {"default_export_dir": str(DEFAULT_EXPORT_DIR)}
 
 
 # ---------------------------------------------------------------------------

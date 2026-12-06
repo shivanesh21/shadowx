@@ -119,6 +119,29 @@ export function getZipDownloadUrl(runId: string): string {
   return `${API_BASE}/runs/${runId}/zip`;
 }
 
+export async function fetchDefaultExportDir(): Promise<string> {
+  const resp = await fetch(`${API_BASE}/runs/config/export-dir`);
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  const data = await resp.json();
+  return data.default_export_dir || '';
+}
+
+export async function exportRun(
+  runId: string,
+  outputDir?: string
+): Promise<import('../types').ExportRunResponse> {
+  const resp = await fetch(`${API_BASE}/runs/${runId}/export`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(outputDir ? { output_dir: outputDir } : {}),
+  });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({ detail: `HTTP ${resp.status}` }));
+    throw new Error(err.detail || `HTTP ${resp.status}`);
+  }
+  return resp.json();
+}
+
 export async function fetchMetrics(): Promise<import('../types').MetricsResponse> {
   const resp = await fetch(`${API_BASE}/metrics/compare`);
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);

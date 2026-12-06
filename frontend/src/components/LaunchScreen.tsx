@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Rocket, Sparkles, Shield, Cpu, RefreshCw, Terminal, Layers, Film, Play, Clock, Gauge } from 'lucide-react';
+import { Rocket, Sparkles, Shield, Cpu, RefreshCw, Terminal, Layers, Film, Play, Clock, Gauge, FolderOutput } from 'lucide-react';
 import { StartRunParams, ComplexityLevel, EstimateResponse } from '../types';
-import { estimateTask } from '../api/client';
+import { estimateTask, fetchDefaultExportDir } from '../api/client';
 
 interface LaunchScreenProps {
   onStart: (params: StartRunParams) => void;
@@ -50,9 +50,19 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({
   const [complexity, setComplexity] = useState<ComplexityLevel>('medium');
   const [maxIterations, setMaxIterations] = useState(2);
   const [maxTokens, setMaxTokens] = useState(260000);
+  const [autoExport, setAutoExport] = useState(true);
+  const [outputDir, setOutputDir] = useState('');
   const [estimate, setEstimate] = useState<EstimateResponse | null>(null);
   const [isEstimating, setIsEstimating] = useState(false);
   const debounceRef = useRef<any>(null);
+
+  useEffect(() => {
+    fetchDefaultExportDir()
+      .then((dir) => {
+        if (dir) setOutputDir(dir);
+      })
+      .catch(() => {});
+  }, []);
 
   // Auto-fetch estimate when idea has sufficient length (> 8 chars)
   useEffect(() => {
@@ -108,6 +118,7 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({
       use_fake: useFake,
       max_tokens: maxTokens,
       complexity,
+      output_dir: autoExport ? (outputDir.trim() || '~/Desktop/shadowx-apps') : undefined,
     });
   };
 
@@ -447,6 +458,39 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({
                 <span className="text-[10px] text-gray-500 block mt-1">
                   Enforces run budget guardrail.
                 </span>
+              </div>
+
+              {/* Output / Export Location */}
+              <div className="sm:col-span-2 p-3 rounded-lg bg-gray-950/60 border border-gray-800 space-y-2.5">
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoExport}
+                    onChange={(e) => setAutoExport(e.target.checked)}
+                    className="mt-0.5 rounded border-gray-700 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <div className="flex-1">
+                    <span className="text-xs font-medium text-gray-200 flex items-center gap-1.5">
+                      <FolderOutput className="w-3.5 h-3.5 text-cyan-400" />
+                      Export App to Specified Folder
+                    </span>
+                    <span className="text-[11px] text-gray-400 block">
+                      Copies src/, docs/, tests/, README and generates a double-clickable launch.bat once finished.
+                    </span>
+                  </div>
+                </label>
+
+                {autoExport && (
+                  <div className="pl-6">
+                    <input
+                      type="text"
+                      value={outputDir}
+                      onChange={(e) => setOutputDir(e.target.value)}
+                      placeholder="e.g. C:\Users\SHIVANESH\Desktop\shadowx-apps"
+                      className="w-full px-3 py-1.5 rounded-md bg-gray-900 border border-gray-700 text-xs font-mono text-gray-100 placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500"
+                    />
+                  </div>
+                )}
               </div>
             </div>
           </div>
