@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 from typing import Optional, Any
-from shadow.core.llm import LLMProvider
+from shadow.core.llm import LLMProvider, configured_model, model_time_scale
 
 COMPLEXITY_PRESETS = {
     "easy": {
@@ -19,11 +19,11 @@ COMPLEXITY_PRESETS = {
         "label": "Easy",
         "target_seconds": 180,
         "time_estimate": "2–3 mins",
-        "max_run_tokens": 30_000,
-        "max_stage_tokens": 15_000,
-        "max_steps_per_stage": 3,
-        "max_debug_iterations": 1,
-        "scope_desc": "Minimal single-file implementation, fast path, 1 debug iteration max.",
+        "max_run_tokens": 120_000,
+        "max_stage_tokens": 60_000,
+        "max_steps_per_stage": 5,
+        "max_debug_iterations": 2,
+        "scope_desc": "Minimal single-file implementation, fast path, up to 2 debug iterations.",
         "scope_prompt": (
             "CRITICAL SCOPE DIRECTIVE (EASY PRESET): Keep implementation strictly minimal. "
             "Write the simplest working solution in a single source file under src/. "
@@ -40,9 +40,9 @@ COMPLEXITY_PRESETS = {
         "label": "Medium",
         "target_seconds": 240,
         "time_estimate": "3–4 mins",
-        "max_run_tokens": 60_000,
-        "max_stage_tokens": 30_000,
-        "max_steps_per_stage": 4,
+        "max_run_tokens": 260_000,
+        "max_stage_tokens": 120_000,
+        "max_steps_per_stage": 5,
         "max_debug_iterations": 2,
         "scope_desc": "Standard modular architecture, happy path + core error handling, up to 2 debug iterations.",
         "scope_prompt": (
@@ -61,8 +61,8 @@ COMPLEXITY_PRESETS = {
         "label": "Hard",
         "target_seconds": 300,
         "time_estimate": "4–5 mins",
-        "max_run_tokens": 90_000,
-        "max_stage_tokens": 40_000,
+        "max_run_tokens": 400_000,
+        "max_stage_tokens": 180_000,
         "max_steps_per_stage": 6,
         "max_debug_iterations": 4,
         "scope_desc": "Full production-grade modular design, edge cases, validation, up to 4 debug iterations.",
@@ -131,6 +131,14 @@ def _heuristic_estimate(idea: str) -> dict[str, Any]:
     }
 
 
+def _format_time_estimate(seconds: float) -> str:
+    """Turn a scaled target into the short range the launch screen shows."""
+    minutes = max(1.0, seconds / 60.0)
+    low = int(round(minutes))
+    high = max(low + 1, int(round(minutes * 1.2)))
+    return f"~{low}–{high} min"
+
+
 def estimate_task(idea: str, llm: Optional[LLMProvider] = None) -> dict[str, Any]:
     """
     Produce a completion time estimation and complexity breakdown for a project idea.
@@ -172,14 +180,18 @@ def estimate_task(idea: str, llm: Optional[LLMProvider] = None) -> dict[str, Any
     if not result:
         result = _heuristic_estimate(clean_idea)
 
-    # Attach preset estimates
+    # Attach preset estimates. The preset numbers describe a fast flash-lite model, so
+    # they are scaled by the configured model's measured pace before being shown —
+    # otherwise the UI promises 3 minutes for a run that needs 12.
+    scale = model_time_scale(configured_model())
     estimates = {}
     for level, preset in COMPLEXITY_PRESETS.items():
+        scaled_seconds = float(preset["target_seconds"]) * scale
         estimates[level] = {
             "level": level,
             "label": preset["label"],
-            "time_estimate": preset["time_estimate"],
-            "target_seconds": preset["target_seconds"],
+            "time_estimate": _format_time_estimate(scaled_seconds),
+            "target_seconds": scaled_seconds,
             "max_steps": preset["max_steps_per_stage"],
             "max_tokens": preset["max_run_tokens"],
             "scope_desc": preset["scope_desc"],

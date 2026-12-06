@@ -49,7 +49,7 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({
   const [useFake, setUseFake] = useState(false); // Default to real LLM (Gemini)
   const [complexity, setComplexity] = useState<ComplexityLevel>('medium');
   const [maxIterations, setMaxIterations] = useState(2);
-  const [maxTokens, setMaxTokens] = useState(75000);
+  const [maxTokens, setMaxTokens] = useState(260000);
   const [estimate, setEstimate] = useState<EstimateResponse | null>(null);
   const [isEstimating, setIsEstimating] = useState(false);
   const debounceRef = useRef<any>(null);
@@ -88,13 +88,13 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({
   const handleSelectComplexity = (lvl: ComplexityLevel) => {
     setComplexity(lvl);
     if (lvl === 'easy') {
-      setMaxTokens(30000);
+      setMaxTokens(120000);
       setMaxIterations(1);
     } else if (lvl === 'medium') {
-      setMaxTokens(75000);
+      setMaxTokens(260000);
       setMaxIterations(2);
     } else if (lvl === 'hard') {
-      setMaxTokens(120000);
+      setMaxTokens(400000);
       setMaxIterations(4);
     }
   };
@@ -281,16 +281,16 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({
                   </span>
                   <span className="text-xs font-mono font-semibold text-gray-200 flex items-center gap-1">
                     <Clock className="w-3.5 h-3.5 text-emerald-400" />
-                    ~2–3 min
+                    {estimate?.estimates?.easy?.time_estimate ?? '~2–3 min'}
                   </span>
                 </div>
                 <p className="text-[11px] text-gray-400 leading-snug mb-2">
-                  Minimal single-file, 1 debug iteration max. Fastest path.
+                  Minimal single-file, up to 2 debug iterations. Fastest path.
                 </p>
                 <div className="flex items-center gap-2 text-[10px] text-gray-500 font-mono">
                   <span>30k tokens</span>
                   <span>•</span>
-                  <span>Max 1 repair</span>
+                  <span>Max 2 repairs</span>
                 </div>
               </div>
 
@@ -315,7 +315,7 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({
                   </span>
                   <span className="text-xs font-mono font-semibold text-gray-200 flex items-center gap-1">
                     <Clock className="w-3.5 h-3.5 text-indigo-400" />
-                    ~3–4 min
+                    {estimate?.estimates?.medium?.time_estimate ?? '~3–4 min'}
                   </span>
                 </div>
                 <p className="text-[11px] text-gray-400 leading-snug mb-2">
@@ -349,7 +349,7 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({
                   </span>
                   <span className="text-xs font-mono font-semibold text-gray-200 flex items-center gap-1">
                     <Clock className="w-3.5 h-3.5 text-rose-400" />
-                    ~4–5 min
+                    {estimate?.estimates?.hard?.time_estimate ?? '~4–5 min'}
                   </span>
                 </div>
                 <p className="text-[11px] text-gray-400 leading-snug mb-2">
@@ -438,7 +438,7 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({
                 <input
                   type="range"
                   min={20000}
-                  max={200000}
+                  max={500000}
                   step={10000}
                   value={maxTokens}
                   onChange={(e) => setMaxTokens(Number(e.target.value))}

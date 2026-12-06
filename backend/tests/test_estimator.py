@@ -31,8 +31,9 @@ def test_complexity_presets_structure():
     # Token budgets ascending
     assert easy["max_run_tokens"] < medium["max_run_tokens"] < hard["max_run_tokens"]
 
-    # Debug iterations ascending
-    assert easy["max_debug_iterations"] == 1
+    # Steps & debug iterations budgets
+    assert easy["max_steps_per_stage"] == 5
+    assert easy["max_debug_iterations"] == 2
     assert medium["max_debug_iterations"] == 2
     assert hard["max_debug_iterations"] == 4
 
@@ -88,6 +89,24 @@ def test_estimate_task_fallback_on_llm_error():
     assert 1 <= result["task_complexity_score"] <= 10
     assert result["recommended_complexity"] in ("easy", "medium", "hard")
     assert "estimates" in result
+
+
+def test_estimates_reflect_the_configured_model_pace(monkeypatch):
+    """A slow model must not advertise the fast model's 3-minute run time."""
+    monkeypatch.setenv("MODEL_NAME", "gemini-3.5-flash")
+    slow = estimate_task("CLI todo app")
+
+    monkeypatch.setenv("MODEL_NAME", "gemini-3.1-flash-lite")
+    fast = estimate_task("CLI todo app")
+
+    slow_medium = slow["estimates"]["medium"]
+    fast_medium = fast["estimates"]["medium"]
+
+    assert slow_medium["target_seconds"] > fast_medium["target_seconds"]
+    assert slow_medium["time_estimate"] != fast_medium["time_estimate"]
+    assert "min" in slow_medium["time_estimate"]
+    # Fast models keep the preset's advertised window.
+    assert fast_medium["target_seconds"] == COMPLEXITY_PRESETS["medium"]["target_seconds"]
 
 
 def test_orchestrator_scope_prompt_injection(tmp_path):
