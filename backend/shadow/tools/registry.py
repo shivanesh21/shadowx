@@ -181,7 +181,7 @@ ROLE_RULES: dict[str, dict[str, Any]] = {
     },
     "Reviewer": {
         "allowed_tools": ["read_file", "write_file", "list_files", "glob_files", "grep_search"],
-        "write_paths": ["docs/review.md", "review.md"],
+        "write_paths": ["docs/review.md", "docs/review.json", "review.md"],
     },
     "Documenter": {
         "allowed_tools": [

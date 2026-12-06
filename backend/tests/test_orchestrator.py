@@ -661,13 +661,13 @@ def test_get_model_for_role(tmp_path: Path, monkeypatch):
     # When using real provider or specifying GeminiProvider
     orch = Orchestrator(idea="Test models", base_dir=tmp_path, llm=GeminiProvider(api_key="mock_key"))
 
-    assert orch.get_model_for_role("Architect") == "gemini-3.8-flash"
-    assert orch.get_model_for_role("Debugger") == "gemini-3.8-flash"
-    assert orch.get_model_for_role("Documenter") == "gemini-3.8-flash"
-    assert orch.get_model_for_role("Analyst") == "gemini-3.8-flash"
-    assert orch.get_model_for_role("Developer") == "gemini-3.8-flash"
-    assert orch.get_model_for_role("Tester") == "gemini-3.8-flash"
-    assert orch.get_model_for_role("Reviewer") == "gemini-3.8-flash"
+    assert orch.get_model_for_role("Architect") == "gemini-3.5-flash-lite"
+    assert orch.get_model_for_role("Debugger") == "gemini-3.5-flash-lite"
+    assert orch.get_model_for_role("Documenter") == "gemini-3.5-flash-lite"
+    assert orch.get_model_for_role("Analyst") == "gemini-3.5-flash-lite"
+    assert orch.get_model_for_role("Developer") == "gemini-3.5-flash-lite"
+    assert orch.get_model_for_role("Tester") == "gemini-3.5-flash-lite"
+    assert orch.get_model_for_role("Reviewer") == "gemini-3.5-flash-lite"
 
 
 def test_run_context_cost_tracking(tmp_path: Path):
@@ -680,4 +680,169 @@ def test_run_context_cost_tracking(tmp_path: Path):
 
     state = ctx._read_state()
     assert abs(state.get("cost_usd", 0.0) - 0.004) < 1e-6
+
+
+# ---------------------------------------------------------------------------
+# Tester entry-point contract
+# ---------------------------------------------------------------------------
+
+def _orch(tmp_path: Path) -> Orchestrator:
+    return Orchestrator(idea="Entry point", base_dir=tmp_path, enable_cli_renderer=False)
+
+
+def test_entry_command_uses_package_main(tmp_path: Path):
+    """`src/__main__.py` means the app is run as a package, not a guessed module."""
+    orch = _orch(tmp_path)
+    (orch.context.workspace_dir / "src").mkdir(parents=True, exist_ok=True)
+    (orch.context.workspace_dir / "src" / "__main__.py").write_text("print('hi')\n", encoding="utf-8")
+
+    assert orch._derive_entry_command() == "python -m src"
+
+
+def test_entry_command_falls_back_to_script(tmp_path: Path):
+    orch = _orch(tmp_path)
+    (orch.context.workspace_dir / "main.py").write_text("print('hi')\n", encoding="utf-8")
+
+    assert orch._derive_entry_command() == "python main.py"
+
+
+def test_entry_command_is_empty_without_an_entry_file(tmp_path: Path):
+    """No entry file must say so rather than let the Tester invent one."""
+    orch = _orch(tmp_path)
+    (orch.context.workspace_dir / "src").mkdir(parents=True, exist_ok=True)
+    (orch.context.workspace_dir / "src" / "models.py").write_text("X = 1\n", encoding="utf-8")
+
+    assert orch._derive_entry_command() == ""
+
+
+def test_declared_design_module_wins_over_default_order(tmp_path: Path):
+    """
+    Both files exist, but only the design's declared path should be used. Otherwise a
+    stale helper file could be mistaken for the entry point.
+    """
+    orch = _orch(tmp_path)
+    src = orch.context.workspace_dir / "src"
+    src.mkdir(parents=True, exist_ok=True)
+    (src / "__main__.py").write_text("print('hi')\n", encoding="utf-8")
+    (src / "cli.py").write_text("print('hi')\n", encoding="utf-8")
+    docs = orch.context.workspace_dir / "docs"
+    docs.mkdir(parents=True, exist_ok=True)
+    (docs / "design.json").write_text(
+        json.dumps({"modules": [{"file_path": "src/cli.py"}]}), encoding="utf-8"
+    )
+
+    assert orch._derive_entry_command() == "python src/cli.py"
+
+
+def test_source_files_exclude_pycache(tmp_path: Path):
+    orch = _orch(tmp_path)
+    src = orch.context.workspace_dir / "src"
+    (src / "__pycache__").mkdir(parents=True, exist_ok=True)
+    (src / "app.py").write_text("X = 1\n", encoding="utf-8")
+    (src / "__pycache__" / "app.cpython-314.pyc").write_bytes(b"\x00")
+
+    assert orch._source_files() == ["src/app.py"]
+
+
+def test_invented_module_is_flagged_as_a_tester_defect(tmp_path: Path):
+    """The Tester's `python -m todo` guess was unfixable: no todo module ever existed."""
+    orch = _orch(tmp_path)
+    (orch.context.workspace_dir / "src").mkdir(parents=True, exist_ok=True)
+    (orch.context.workspace_dir / "src" / "cli.py").write_text("X = 1\n", encoding="utf-8")
+
+    report = {
+        "failures": {
+            "test_ac1": "ModuleNotFoundError: No module named 'todo'",
+            "test_ac2": "ModuleNotFoundError: No module named 'todo'",
+        }
+    }
+    assert orch._failure_is_tester_defect(report) is True
+
+
+def test_real_module_failure_is_not_a_tester_defect(tmp_path: Path):
+    """A missing *installed* package or an existing module is the code's problem."""
+    orch = _orch(tmp_path)
+    src = orch.context.workspace_dir / "src"
+    src.mkdir(parents=True, exist_ok=True)
+    (src / "cli.py").write_text("X = 1\n", encoding="utf-8")
+
+    report = {
+        "failures": {"test_ac1": "ModuleNotFoundError: No module named 'src.cli'"}
+    }
+    assert orch._failure_is_tester_defect(report) is False
+
+
+def test_logic_failure_is_not_a_tester_defect(tmp_path: Path):
+    orch = _orch(tmp_path)
+    report = {"failures": {"test_ac1": "AssertionError: assert 1 == 0"}}
+    assert orch._failure_is_tester_defect(report) is False
+    assert orch._failure_is_tester_defect({}) is False
+
+
+def test_review_and_docs_inline_context_and_preserve_on_retry(tmp_path: Path):
+    """Reviewer and Documenter prompts inline workspace files and keep them across retries."""
+    provider = FakeLLMProvider(
+        responses=[
+            # Attempt 0 for Reviewer: finishes without writing docs/review.md -> forces retry
+            LLMResponse(text="Checking workspace", function_calls=[]),
+            # Attempt 1 for Reviewer: writes docs/review.md and finishes
+            LLMResponse(
+                function_calls=[
+                    FunctionCallData(
+                        name="write_file",
+                        args={"path": "docs/review.md", "content": "# Review\nSTATUS: APPROVED\n"},
+                    ),
+                    FunctionCallData(name="finish", args={"summary": "Reviewed"}),
+                ]
+            ),
+            # Attempt 0 for Documenter: finishes without writing README.md -> forces retry
+            LLMResponse(text="Checking docs", function_calls=[]),
+            # Attempt 1 for Documenter: writes README.md and finishes
+            LLMResponse(
+                function_calls=[
+                    FunctionCallData(
+                        name="write_file",
+                        args={"path": "README.md", "content": "# Calc\nUsage guide.\n"},
+                    ),
+                    FunctionCallData(name="finish", args={"summary": "Documented"}),
+                ]
+            ),
+        ]
+    )
+    orch = Orchestrator(
+        idea="Calc app",
+        base_dir=tmp_path,
+        llm=provider,
+        enable_cli_renderer=False,
+    )
+    ws = orch.context.workspace_dir
+    (ws / "docs").mkdir(parents=True, exist_ok=True)
+    (ws / "src").mkdir(parents=True, exist_ok=True)
+    (ws / "tests").mkdir(parents=True, exist_ok=True)
+    (ws / "docs" / "requirements.json").write_text('{"project_name": "Calc"}', encoding="utf-8")
+    (ws / "docs" / "requirements.md").write_text("# Reqs\n", encoding="utf-8")
+    (ws / "docs" / "design.json").write_text('{"modules": []}', encoding="utf-8")
+    (ws / "docs" / "design.md").write_text("# Design\n", encoding="utf-8")
+    (ws / "test_report.json").write_text('{"passed": 1, "failed": 0, "errors": 0}', encoding="utf-8")
+    (ws / "src" / "calc.py").write_text("def add(a, b): return a + b\n", encoding="utf-8")
+    (ws / "tests" / "test_calc.py").write_text("def test_ac1(): pass\n", encoding="utf-8")
+
+    assert orch.run_stage_review(max_retries=1) is True
+    assert orch.run_stage_docs(max_retries=1) is True
+
+    # Each FakeLLMProvider call receives the user prompt in contents[0]
+    review_attempt0 = str(provider.call_history[0]["contents"][0])
+    review_attempt1 = str(provider.call_history[1]["contents"][0])
+    assert "docs/requirements.json" in review_attempt0
+    assert "src/calc.py" in review_attempt0
+    assert "tests/test_calc.py" in review_attempt0
+    assert "src/calc.py" in review_attempt1
+    assert "ATTENTION:" in review_attempt1
+
+    docs_attempt0 = str(provider.call_history[2]["contents"][0])
+    docs_attempt1 = str(provider.call_history[3]["contents"][0])
+    assert "src/calc.py" in docs_attempt0
+    assert "docs/requirements.md" in docs_attempt0
+    assert "src/calc.py" in docs_attempt1
+    assert "ATTENTION:" in docs_attempt1
 

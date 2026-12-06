@@ -1,8 +1,8 @@
 """
-orchestrator.py — Deterministic State Machine Orchestrator for ShadowX Factory.
+orchestrator.py â€” Deterministic State Machine Orchestrator for ShadowX Factory.
 
 Coordinates the complete 6-stage multi-agent software development lifecycle:
-ANALYSIS -> DESIGN -> CODING -> TESTING (↔ DEBUGGING) -> REVIEW -> DOCS -> DONE
+ANALYSIS -> DESIGN -> CODING -> TESTING (â†” DEBUGGING) -> REVIEW -> DOCS -> DONE
 
 Features:
 - Strict Pydantic artifact validation with re-prompt retry limit
@@ -15,6 +15,7 @@ Features:
 from __future__ import annotations
 import os
 import sys
+import re
 import json
 import time
 import shutil
@@ -77,8 +78,8 @@ MIN_BUDGET_FOR_RECOVERY_S = 45.0
 @dataclass
 class BudgetConfig:
     """Configurable budget guardrails for a factory run."""
-    max_run_tokens: int = 100000
-    max_stage_tokens: int = 40000
+    max_run_tokens: int = 300_000
+    max_stage_tokens: int = 120_000
     # Hard ceiling for the whole run. The agent loop checks it between turns, so the
     # value is meaningful rather than advisory.
     max_wall_time_s: float = 300.0
@@ -91,20 +92,27 @@ class BudgetConfig:
     stage_deadlines_s: dict[str, float] = field(
         default_factory=lambda: dict(DEFAULT_STAGE_DEADLINES)
     )
+    # Wall-clock multiplier for the model in use. Reasoning-mandatory models (the v4
+    # family) think on every call and need a longer per-stage clock; fast models use 1.0.
+    time_scale: float = 1.0
     # 0 disables thinking for the short documentation roles; code-writing roles get a
     # small budget because reasoning measurably helps code synthesis.
     thinking_budget: int = 0
     dev_thinking_budget: int = 256
-    doc_max_output_tokens: int = 1600
-    code_max_output_tokens: int = 4096
+    # These are ceilings, not targets: a model stops when it is done, so a generous
+    # cap costs nothing. It matters for models that bill hidden reasoning against the
+    # same cap — a 1600 cap left no room for prose after ~900 thinking tokens.
+    doc_max_output_tokens: int = 3072
+    code_max_output_tokens: int = 8192
 
     def stage_deadline(self, stage: str) -> float:
         """Return the deadline for a stage, falling back to a sane default."""
-        return float(
+        base = float(
             self.stage_deadlines_s.get(
                 stage, DEFAULT_STAGE_DEADLINES.get(stage, 60.0)
             )
         )
+        return base * self.time_scale
 
 
 def compute_failure_signature(failures: dict[str, str]) -> str:
@@ -365,7 +373,7 @@ class Orchestrator:
         Construct a role-scoped Agent with the shared latency policy applied.
 
         Centralised so every stage gets the same turn cap, thinking budget and
-        output cap — inconsistent per-stage copies were how the original run
+        output cap â€” inconsistent per-stage copies were how the original run
         drifted to 15-20 turns per agent.
         """
         system_prompt = self._load_prompt(role.lower())
@@ -499,13 +507,41 @@ class Orchestrator:
     def get_model_for_role(self, role: str) -> Optional[str]:
         """
         Configure per-agent model tier.
-        Strictly locked to gemini-3.8-flash for all roles and tasks.
+        Every role uses MODEL_NAME (currently the Gemini 3.5 flash tier); per-model
+        timing is applied in BudgetConfig.time_scale, not per role.
         """
         from shadow.core.llm import FakeLLMProvider
         if isinstance(self.llm, FakeLLMProvider):
             return None
 
-        return os.environ.get("MODEL_NAME", "gemini-3.8-flash")
+        return os.environ.get("MODEL_NAME", "gemini-3.5-flash-lite")
+
+    @staticmethod
+    def _stage_concluded(result: AgentResult) -> bool:
+        """
+        True when the agent called finish() *or* was cut off after doing its work.
+
+        Callers validate the artifacts before asking, so a deadline stop with valid,
+        schema-checked deliverables is accepted. Re-asking for a formal finish() after
+        the work exists only adds a slow round trip â€” on a congested model that round
+        trip is the difference between a 4-minute run and a failed one.
+        """
+        return bool(result.finished_via_tool or result.stop_reason)
+
+    @staticmethod
+    def _fatal_stop(result: AgentResult) -> bool:
+        """
+        True when the stop reason is a clock/budget limit rather than the model.
+
+        Retrying after a deadline is pointless: the deadline is measured from the
+        stage start, so a second attempt stops on its very first turn without writing
+        anything. Better to fail immediately with the real reason.
+        """
+        reason = (result.stop_reason or "").lower()
+        return any(
+            marker in reason
+            for marker in ("deadline exceeded", "budget exceeded", "cancelled")
+        )
 
     # -----------------------------------------------------------------------
     # Stage 1: ANALYSIS
@@ -543,7 +579,7 @@ class Orchestrator:
                 if not is_valid:
                     errors.append(validation_err)
 
-            if not errors and result.finished_via_tool:
+            if not errors and self._stage_concluded(result):
                 # HITL Approval Gate if enabled
                 if self.approval_gates:
                     preview = md_path.read_text(encoding="utf-8")
@@ -569,7 +605,9 @@ class Orchestrator:
                 return True
 
             err_msg = "\n".join(errors) or "Did not conclude with finish() tool."
-            if attempt < max_retries:
+            if result.stop_reason:
+                err_msg = f"{err_msg} (stopped: {result.stop_reason})"
+            if attempt < max_retries and not self._fatal_stop(result):
                 task_prompt = (
                     f"ATTENTION: Your requirements deliverables failed validation:\n{err_msg}\n\n"
                     f"Please correct the errors using write_file under docs/ and call finish() again."
@@ -642,7 +680,7 @@ class Orchestrator:
                 if not is_valid:
                     errors.append(validation_err)
 
-            if not errors and result.finished_via_tool:
+            if not errors and self._stage_concluded(result):
                 # HITL Approval Gate if enabled
                 if self.approval_gates:
                     preview = design_md_path.read_text(encoding="utf-8")
@@ -668,7 +706,9 @@ class Orchestrator:
                 return True
 
             err_msg = "\n".join(errors) or "Did not conclude with finish() tool."
-            if attempt < max_retries:
+            if result.stop_reason:
+                err_msg = f"{err_msg} (stopped: {result.stop_reason})"
+            if attempt < max_retries and not self._fatal_stop(result):
                 task_prompt = (
                     f"ATTENTION: Your design deliverables failed validation:\n{err_msg}\n\n"
                     f"Please correct the errors using write_file under docs/ and call finish() again."
@@ -734,7 +774,7 @@ class Orchestrator:
             if not src_dir.exists() or len(valid_py_files) == 0:
                 errors.append("No non-empty Python files were found under src/.")
 
-            if not errors and result.finished_via_tool:
+            if not errors and self._stage_concluded(result):
                 artifacts_map = {}
                 for f in valid_py_files:
                     rel = str(f.relative_to(self.context.workspace_dir)).replace("\\", "/")
@@ -754,7 +794,9 @@ class Orchestrator:
                 return True
 
             err_msg = "\n".join(errors) or "Did not conclude with finish() tool."
-            if attempt < max_retries:
+            if result.stop_reason:
+                err_msg = f"{err_msg} (stopped: {result.stop_reason})"
+            if attempt < max_retries and not self._fatal_stop(result):
                 task_prompt = (
                     f"ATTENTION: Your implementation failed validation:\n{err_msg}\n\n"
                     f"Please write working Python files under src/, verify them with run_command, and call finish()."
@@ -778,9 +820,112 @@ class Orchestrator:
         return False
 
     # -----------------------------------------------------------------------
-    # Stage 4: TESTING (↔ DEBUGGING feedback loop)
+    # Stage 4: TESTING (â†” DEBUGGING feedback loop)
     # -----------------------------------------------------------------------
-    def run_stage_testing(self, iteration: int = 1, max_retries: int = 2) -> tuple[bool, dict[str, Any]]:
+    def _derive_entry_command(self) -> str:
+        """
+        Return the exact command that runs the built app, derived from the files on disk.
+
+        The Tester only receives the requirements, not the design, so it used to invent an
+        entry module (`python -m todo`) that nothing defined. That produced five failures
+        the Debugger could not fix without editing tests, which it is forbidden to do.
+        Deriving the command here turns an integration guess into a deterministic contract.
+        """
+        workspace = self.context.workspace_dir
+        candidates = [
+            "src/__main__.py",
+            "src/main.py",
+            "main.py",
+            "src/cli.py",
+            "cli.py",
+        ]
+
+        # A path the Architect actually declared wins over our default ordering.
+        declared: list[str] = []
+        design_file = workspace / "docs" / "design.json"
+        try:
+            design = json.loads(design_file.read_text(encoding="utf-8"))
+            declared = [
+                str(m.get("file_path", "")).replace("\\", "/")
+                for m in design.get("modules", [])
+            ]
+        except Exception:
+            pass
+
+        ordered = [p for p in candidates if p in declared] + candidates
+        for path in ordered:
+            if not (workspace / path).exists():
+                continue
+            if path.endswith("__main__.py"):
+                package = path.rsplit("/", 1)[0].replace("/", ".")
+                # Namespace packages make this valid even without an __init__.py.
+                return f"python -m {package}"
+            return f"python {path}"
+        return ""
+
+    def _source_files(self) -> list[str]:
+        """List the Python files the Developer produced, for the Tester's import hints."""
+        src_dir = self.context.workspace_dir / "src"
+        if not src_dir.exists():
+            return []
+        return sorted(
+            str(p.relative_to(self.context.workspace_dir)).replace("\\", "/")
+            for p in src_dir.rglob("*.py")
+            if "__pycache__" not in p.parts
+        )
+
+    def _inline_workspace_context(
+        self,
+        fixed_files: tuple[str, ...],
+        dirs: tuple[str, ...] = (),
+        max_chars_per_file: int = 8000,
+    ) -> str:
+        """
+        Build a single text block with workspace file paths and key file contents.
+
+        Inlining avoids burning tight stage turn budgets on sequential list_files/read_file
+        discovery calls, and keeps retry prompts grounded if a stage needs a second attempt.
+        """
+        workspace = self.context.workspace_dir
+        skip_parts = {"__pycache__", ".git", ".pytest_cache"}
+        all_files = sorted(
+            str(p.relative_to(workspace)).replace("\\", "/")
+            for p in workspace.rglob("*")
+            if p.is_file() and not (skip_parts & set(p.parts))
+        )
+
+        target_paths: list[str] = []
+        for rel in fixed_files:
+            if (workspace / rel).is_file() and rel not in target_paths:
+                target_paths.append(rel)
+        for d in dirs:
+            d_path = workspace / d
+            if d_path.is_dir():
+                for p in sorted(d_path.rglob("*")):
+                    if p.is_file() and not (skip_parts & set(p.parts)):
+                        rel = str(p.relative_to(workspace)).replace("\\", "/")
+                        if rel not in target_paths:
+                            target_paths.append(rel)
+
+        sections = [
+            "Workspace files:\n" + ("\n".join(f"- {p}" for p in all_files) or "- (none)")
+        ]
+        for rel in target_paths:
+            try:
+                text = (workspace / rel).read_text(encoding="utf-8", errors="replace")
+            except Exception:
+                continue
+            if len(text) > max_chars_per_file:
+                text = text[:max_chars_per_file] + "\n... [truncated]"
+            sections.append(f"=== {rel} ===\n{text}")
+        return "\n\n".join(sections)
+
+    def run_stage_testing(
+        self,
+        iteration: int = 1,
+        max_retries: int = 2,
+        feedback: str = "",
+    ) -> tuple[bool, dict[str, Any]]:
         self.context.update_stage(Stage.TESTING, {"iteration": iteration})
         self.event_bus.emit(
             StageStarted(run_id=self.run_id, stage=f"TESTING (iter {iteration})", agent_name="Tester")
@@ -797,13 +942,29 @@ class Orchestrator:
 
         agent = self._build_agent("Tester", "TESTING", time.time())
 
+        source_files = self._source_files()
+        entry = self._derive_entry_command()
+        layout_lines = "\n".join(f"- {p}" for p in source_files) or "- (none yet)"
+        entry_line = (
+            f"Entry command (authoritative): `{entry}` executed from the project root."
+            if entry
+            else "There is no CLI entry point: import functions/classes from the src/ modules directly."
+        )
+
         task_prompt = (
             f"Requirements:\n=== docs/requirements.md ===\n{req_md}\n\n"
             f"=== docs/requirements.json ===\n{req_json}\n\n"
+            f"Implementation layout (files that exist after CODING):\n{layout_lines}\n"
+            f"{entry_line}\n"
+            f"Drive CLI tests with subprocess.run([sys.executable, '-m', '<package>', ...], "
+            f"cwd=<project root>, capture_output=True, text=True) using exactly that entry command. "
+            f"Do NOT invent a different module name; nothing other than the files above exists.\n"
             f"Derive pytest unit tests for each Acceptance Criterion (AC-1, AC-2...) under tests/.\n"
             f"Tag each test function with its AC id (e.g. def test_ac1_...).\n"
             f"Execute run_tests('tests') and compile test_report.json matching the schema. Conclude with finish()."
         )
+        if feedback:
+            task_prompt += f"\n\nCORRECTION FROM THE PREVIOUS ITERATION:\n{feedback}\n"
 
         for attempt in range(max_retries + 1):
             events_before = len(self.event_bus.history)
@@ -855,7 +1016,6 @@ class Orchestrator:
 
             if not report_data.get("failures") and not passed:
                 failures_map = {}
-                import re
                 blocks = re.findall(r"_{3,}\s*(.*?)\s*_{3,}(.*?)(?=\n_{3,}|\n={3,}|\Z)", raw_test_output, re.DOTALL)
                 for name, trace in blocks:
                     failures_map[name.strip()] = trace.strip()[:500]
@@ -940,6 +1100,30 @@ class Orchestrator:
         self.context.checkpoint_git(Stage.CODING)
         return True
 
+    def _failure_is_tester_defect(self, report: dict[str, Any]) -> bool:
+        """
+        True when failures blame a module that does not exist anywhere in the workspace.
+
+        The Debugger is forbidden from editing `tests/`, so an invented module name is
+        unfixable by it. Detecting that lets the orchestrator re-prompt the Tester instead
+        of spending every debug iteration on a failure that can never converge.
+        """
+        failures = report.get("failures") or {}
+        if not failures:
+            return False
+
+        missing: set[str] = set()
+        for trace in failures.values():
+            for name in re.findall(r"No module named '([^']+)'", str(trace)):
+                missing.add(name.split(".")[0])
+        if not missing:
+            return False
+
+        workspace = self.context.workspace_dir
+        present = {p.stem for p in workspace.rglob("*.py")}
+        present |= {p.name for p in workspace.iterdir() if p.is_dir()}
+        return all(name not in present for name in missing)
+
     def run_testing_debugging_loop(self, max_iterations: int = 4) -> bool:
         failure_signature_history: list[str] = []
         escalated_to_developer = False
@@ -963,6 +1147,31 @@ class Orchestrator:
 
             failures = report.get("failures", {})
             sig = compute_failure_signature(failures)
+
+            # A test that imports a module nothing defines is a Tester defect, not a code
+            # defect: the Debugger may not edit tests, so debugging it can never succeed.
+            if self._failure_is_tester_defect(report):
+                entry = self._derive_entry_command() or "(no CLI entry point)"
+                msg = (
+                    "Test suite referenced a module that does not exist in the workspace. "
+                    "Re-prompting the Tester with the authoritative entry command."
+                )
+                self.event_bus.emit(ErrorEvent(run_id=self.run_id, message=msg))
+                self.context.update_stage(Stage.TESTING, {"reason": msg})
+                passed, report = self.run_stage_testing(
+                    iteration=iteration,
+                    feedback=(
+                        f"Your tests failed with ModuleNotFoundError. Nothing outside the "
+                        f"listed source files exists. The authoritative entry command is "
+                        f"`{entry}`. Rewrite the affected tests to use it (or import the "
+                        f"listed src/ modules directly) and re-run them."
+                    ),
+                )
+                if passed:
+                    return True
+                failures = report.get("failures", {})
+                sig = compute_failure_signature(failures)
+
             failure_signature_history.append(sig)
 
             # Loop Guard: Check if identical failure signature occurs twice in a row
@@ -1004,11 +1213,18 @@ class Orchestrator:
 
         agent = self._build_agent("Reviewer", "REVIEW", time.time())
 
-        task_prompt = (
-            "Review the codebase against docs/requirements.json, docs/design.json, and test_report.json.\n"
-            "Produce docs/review.md with the full Requirements Traceability Matrix and security assessment.\n"
-            "Conclude with finish()."
+        context_str = self._inline_workspace_context(
+            fixed_files=("docs/requirements.json", "docs/design.json", "test_report.json"),
+            dirs=("src", "tests"),
         )
+        base_prompt = (
+            f"{context_str}\n\n"
+            "All required specifications, source code, tests, and test results are ALREADY inlined above.\n"
+            "Do NOT call list_files or re-read those files.\n"
+            "Write docs/review.md (with the Requirements Traceability Matrix and security assessment) and "
+            "docs/review.json immediately, then call finish()."
+        )
+        task_prompt = base_prompt
 
         for attempt in range(max_retries + 1):
             result = agent.execute(task=task_prompt)
@@ -1020,7 +1236,7 @@ class Orchestrator:
                 # Check root review.md
                 review_path = self.context.workspace_dir / "review.md"
 
-            if review_path.exists() and len(review_path.read_text(encoding="utf-8").strip()) > 0 and result.finished_via_tool:
+            if review_path.exists() and len(review_path.read_text(encoding="utf-8").strip()) > 0 and self._stage_concluded(result):
                 rel = str(review_path.relative_to(self.context.workspace_dir)).replace("\\", "/")
                 self.context.record_artifact("review_md", rel)
                 artifacts_dict = {"review_md": rel}
@@ -1091,8 +1307,12 @@ class Orchestrator:
                 self.context.checkpoint_git(Stage.REVIEW)
                 return True
 
-            if attempt < max_retries:
-                task_prompt = "ATTENTION: docs/review.md was not written or is empty. Please write docs/review.md and call finish()."
+            if attempt < max_retries and not self._fatal_stop(result):
+                task_prompt = (
+                    f"{base_prompt}\n\n"
+                    "ATTENTION: docs/review.md was not written or is empty. "
+                    "Do NOT call list_files — write docs/review.md and call finish() immediately."
+                )
             else:
                 self.context.update_stage(Stage.FAILED, {"reason": "Reviewer failed to write docs/review.md"})
                 return False
@@ -1114,13 +1334,23 @@ class Orchestrator:
 
         agent = self._build_agent("Documenter", "DOCS", time.time())
 
-        task_prompt = (
+        context_str = self._inline_workspace_context(
+            fixed_files=("docs/requirements.md", "docs/design.md", "docs/review.md"),
+            dirs=("src",),
+        )
+        entry = self._derive_entry_command()
+        entry_hint = f"\nVerified entry command: `{entry}`\n" if entry else "\n"
+        base_prompt = (
+            f"{context_str}\n{entry_hint}\n"
+            "All specifications and source files are ALREADY inlined above.\n"
+            "Do NOT call list_files to discover files.\n"
             "Produce comprehensive user documentation for the project:\n"
             "1. Write README.md in the workspace root with Quickstart, Installation, and Usage examples.\n"
             "2. Write docs/changelog.md.\n"
             "3. Execute one run_command to verify your usage instructions work.\n"
             "4. Conclude with finish()."
         )
+        task_prompt = base_prompt
 
         for attempt in range(max_retries + 1):
             result = agent.execute(task=task_prompt)
@@ -1130,7 +1360,7 @@ class Orchestrator:
             readme_path = self.context.workspace_dir / "README.md"
             changelog_path = self.context.workspace_dir / "docs" / "changelog.md"
 
-            if readme_path.exists() and len(readme_path.read_text(encoding="utf-8").strip()) > 0 and result.finished_via_tool:
+            if readme_path.exists() and len(readme_path.read_text(encoding="utf-8").strip()) > 0 and self._stage_concluded(result):
                 self.context.record_artifact("readme", "README.md")
                 if changelog_path.exists():
                     self.context.record_artifact("changelog", "docs/changelog.md")
@@ -1146,8 +1376,12 @@ class Orchestrator:
                 self.context.checkpoint_git(Stage.DOCS)
                 return True
 
-            if attempt < max_retries:
-                task_prompt = "ATTENTION: README.md was not written or is empty. Please create README.md and call finish()."
+            if attempt < max_retries and not self._fatal_stop(result):
+                task_prompt = (
+                    f"{base_prompt}\n\n"
+                    "ATTENTION: README.md was not written or is empty. "
+                    "Do NOT call list_files — create README.md, docs/changelog.md, verify with run_command, and call finish()."
+                )
             else:
                 self.context.update_stage(Stage.FAILED, {"reason": "Documenter failed to write README.md"})
                 return False
@@ -1176,9 +1410,13 @@ class Orchestrator:
             except LLMTransientError as exc:
                 attempts += 1
                 remaining = self.budget.max_wall_time_s - (time.time() - self.start_time)
+                # A reset that is further away than the whole remaining budget cannot
+                # be waited out, so retrying would only spend quota for nothing.
+                reset_in = getattr(exc, "reset_in_s", None)
                 can_retry = (
                     attempts <= RETRYABLE_STAGE_ATTEMPTS
                     and remaining > MIN_BUDGET_FOR_RECOVERY_S
+                    and (reset_in is None or reset_in <= remaining)
                 )
 
                 if not can_retry:
@@ -1191,6 +1429,7 @@ class Orchestrator:
                         "reason": reason,
                         "retryable": True,
                         "stage": stage.value,
+                        "reset_in_s": reset_in,
                     }
 
                 self.event_bus.emit(
@@ -1299,7 +1538,7 @@ def resume_run(
     checkpoints = ctx.get_checkpoints()
 
     console.print(Panel(
-        f"[bold cyan]🔄 Resuming ShadowX Factory Run:[/bold cyan] {run_id}\n"
+        f"[bold cyan]ðŸ”„ Resuming ShadowX Factory Run:[/bold cyan] {run_id}\n"
         f"[dim]Idea:[/dim] {idea}\n"
         f"[dim]Completed Checkpoints:[/dim] {list(checkpoints.keys())}",
         border_style="cyan",
@@ -1343,13 +1582,14 @@ def run_factory(
     approval_gates: bool = False,
     resume_id: Optional[str] = None,
     budget: Optional[BudgetConfig] = None,
+    target_stage: Stage = Stage.DONE,
 ) -> bool:
     """Entry point for running the ShadowX Factory pipeline."""
     if resume_id:
         return resume_run(run_id=resume_id, approval_gates=approval_gates, budget=budget)
 
     console.print(Panel(
-        f"[bold cyan]🏭 ShadowX Factory[/bold cyan]\n[dim]Idea:[/dim] [yellow]{idea}[/yellow]\n"
+        f"[bold cyan]ðŸ­ ShadowX Factory[/bold cyan]\n[dim]Idea:[/dim] [yellow]{idea}[/yellow]\n"
         f"[dim]Approval Gates:[/dim] {'Enabled' if approval_gates else 'Disabled'}",
         border_style="cyan",
     ))
@@ -1359,19 +1599,19 @@ def run_factory(
         approval_gates=approval_gates,
         budget=budget,
     )
-    return orchestrator.execute_pipeline()
+    return orchestrator.execute_pipeline(target_stage=target_stage)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="pipeline.orchestrator",
-        description="ShadowX Factory — Agentic Software Pipeline Orchestrator",
+        description="ShadowX Factory â€” Agentic Software Pipeline Orchestrator",
     )
     parser.add_argument("idea", nargs="?", default="", help="One-line product idea to develop")
     parser.add_argument("--run-id", default=None, help="Custom run identifier")
     parser.add_argument("--resume", default=None, help="Resume an existing run by run_id")
     parser.add_argument("--gates", action="store_true", help="Enable human approval gates after requirements and design")
-    parser.add_argument("--max-tokens", type=int, default=100000, help="Maximum total token budget")
+    parser.add_argument("--max-tokens", type=int, default=300_000, help="Maximum total token budget (measured: a medium run uses ~110k)")
     parser.add_argument("--max-time", type=float, default=300.0, help="Maximum wall-clock time in seconds (default 300 = 5 min)")
     parser.add_argument(
         "--target-stage",
@@ -1396,6 +1636,7 @@ def main() -> None:
         approval_gates=args.gates,
         resume_id=args.resume,
         budget=budget,
+        target_stage=Stage(args.target_stage),
     )
     sys.exit(0 if success else 1)
 

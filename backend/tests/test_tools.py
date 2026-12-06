@@ -308,3 +308,22 @@ def test_tool_registry_debugger_permissions(tmp_path: Path):
     # Debugger cannot edit tests/
     res_blocked = debugger_tools["edit_file"]("tests/test_app.py", "pass", "assert True")
     assert "ERROR: Role 'Debugger' is forbidden from modifying 'tests/test_app.py'" in res_blocked
+
+
+def test_tool_registry_reviewer_permissions(tmp_path: Path):
+    ws = tmp_path / "workspace"
+    ws.mkdir()
+    registry = ToolRegistry(workspace_root=ws)
+
+    reviewer_tools = registry.get_tools_for_role("Reviewer")
+    assert "read_file" in reviewer_tools
+    assert "write_file" in reviewer_tools
+    assert "run_command" not in reviewer_tools
+
+    # Reviewer can write both docs/review.md and docs/review.json
+    assert "OK" in reviewer_tools["write_file"]("docs/review.md", "# Review")
+    assert "OK" in reviewer_tools["write_file"]("docs/review.json", '{"verdict": "APPROVED"}')
+
+    # Reviewer cannot modify src/ or tests/
+    denied = reviewer_tools["write_file"]("src/app.py", "x = 1")
+    assert "ERROR: Role 'Reviewer' is not allowed to modify 'src/app.py'" in denied
