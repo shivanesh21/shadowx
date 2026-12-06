@@ -134,8 +134,8 @@ def _heuristic_estimate(idea: str) -> dict[str, Any]:
 def _format_time_estimate(seconds: float) -> str:
     """Turn a scaled target into the short range the launch screen shows."""
     minutes = max(1.0, seconds / 60.0)
-    low = int(round(minutes))
-    high = max(low + 1, int(round(minutes * 1.2)))
+    low = round(minutes)
+    high = max(low + 1, round(minutes * 1.2))
     return f"~{low}–{high} min"
 
 
@@ -161,7 +161,7 @@ def estimate_task(idea: str, llm: Optional[LLMProvider] = None) -> dict[str, Any
                 "}"
             )
             resp = llm.generate([prompt], system_instruction="You are a JSON-only response engine.")
-            text = resp.text.strip()
+            text = (resp.text or "").strip()
             # Clean possible markdown fence
             if "```json" in text:
                 text = text.split("```json")[1].split("```")[0].strip()
