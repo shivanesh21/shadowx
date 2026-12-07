@@ -84,93 +84,100 @@ export const TestsView: React.FC<TestsViewProps> = ({
       : [];
 
   return (
-    <div className="bg-gray-900/90 border border-gray-800 rounded-xl p-5 shadow-xl backdrop-blur-sm space-y-6">
-      {/* Top Header */}
-      <div className="flex items-center justify-between pb-3 border-b border-gray-800 flex-wrap gap-2">
-        <div>
-          <h2 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            <span>Acceptance Test Verification</span>
-          </h2>
-          <p className="text-xs text-gray-400">
-            Automated test suite derived from numbered Acceptance Criteria (AC-1, AC-2...)
-          </p>
+    <div className="space-y-5">
+      {/* Summary: one calm row, colour only on the numbers that carry state. */}
+      <div className="rounded-xl border border-gray-800/80 bg-gray-900/40 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-gray-400" />
+              <h2 className="text-sm font-medium text-white">Acceptance tests</h2>
+            </div>
+            <p className="mt-1 text-xs text-gray-500">
+              Derived from numbered acceptance criteria (AC-1, AC-2…), not from reading the
+              implementation.
+            </p>
+          </div>
+
+          {debugIteration > 0 && (
+            <div className="flex items-center gap-1.5 rounded-full border border-indigo-900/70 bg-indigo-950/40 px-2.5 py-1 text-[11px] text-indigo-300">
+              <Repeat className="h-3 w-3" />
+              <span className="font-mono">test → debug {debugIteration}</span>
+            </div>
+          )}
         </div>
 
-        {debugIteration > 0 && (
-          <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-950/70 border border-indigo-700/50 text-indigo-300 text-xs font-mono">
-            <Repeat className="w-3.5 h-3.5 text-indigo-400" />
-            <span>Tester ↔ Debugger Iterations: {debugIteration}</span>
+        <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-lg border border-gray-800/80 bg-gray-950/50 px-3.5 py-3">
+            <div className="text-[11px] text-gray-500">Total</div>
+            <div className="mt-0.5 text-xl font-semibold text-white">{totalCount}</div>
           </div>
-        )}
+
+          <div className="rounded-lg border border-gray-800/80 bg-gray-950/50 px-3.5 py-3">
+            <div className="flex items-center gap-1 text-[11px] text-gray-500">
+              <CheckCircle className="h-3 w-3 text-emerald-500" /> Passed
+            </div>
+            <div className="mt-0.5 text-xl font-semibold text-emerald-300">{passedCount}</div>
+          </div>
+
+          <div className="rounded-lg border border-gray-800/80 bg-gray-950/50 px-3.5 py-3">
+            <div className="flex items-center gap-1 text-[11px] text-gray-500">
+              <XCircle className="h-3 w-3 text-rose-500" /> Failed
+            </div>
+            <div
+              className={`mt-0.5 text-xl font-semibold ${
+                failedCount + errorsCount > 0 ? 'text-rose-300' : 'text-gray-500'
+              }`}
+            >
+              {failedCount + errorsCount}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-gray-800/80 bg-gray-950/50 px-3.5 py-3">
+            <div className="flex items-center gap-1 text-[11px] text-gray-500">
+              <Sparkles className="h-3 w-3 text-indigo-400" /> Pass rate
+            </div>
+            <div
+              className={`mt-0.5 text-xl font-semibold ${
+                passRate === 100 ? 'text-emerald-300' : passRate > 0 ? 'text-amber-300' : 'text-gray-400'
+              }`}
+            >
+              {passRate}%
+            </div>
+          </div>
+        </div>
       </div>
 
-      {/* Summary Stats Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="p-3.5 rounded-lg bg-gray-950 border border-gray-800">
-          <div className="text-[11px] text-gray-400 font-medium uppercase">
-            Total Tests
-          </div>
-          <div className="text-xl font-extrabold text-white font-mono mt-0.5">
-            {totalCount}
-          </div>
-        </div>
-
-        <div className="p-3.5 rounded-lg bg-emerald-950/30 border border-emerald-800/40">
-          <div className="text-[11px] text-emerald-400 font-medium uppercase flex items-center gap-1">
-            <CheckCircle className="w-3 h-3" /> Passed
-          </div>
-          <div className="text-xl font-extrabold text-emerald-400 font-mono mt-0.5">
-            {passedCount}
-          </div>
-        </div>
-
-        <div className="p-3.5 rounded-lg bg-rose-950/30 border border-rose-800/40">
-          <div className="text-[11px] text-rose-400 font-medium uppercase flex items-center gap-1">
-            <XCircle className="w-3 h-3" /> Failed
-          </div>
-          <div className="text-xl font-extrabold text-rose-400 font-mono mt-0.5">
-            {failedCount + errorsCount}
-          </div>
-        </div>
-
-        <div className="p-3.5 rounded-lg bg-indigo-950/30 border border-indigo-800/40">
-          <div className="text-[11px] text-indigo-400 font-medium uppercase flex items-center gap-1">
-            <Sparkles className="w-3 h-3" /> Pass Rate
-          </div>
-          <div className="text-xl font-extrabold text-indigo-300 font-mono mt-0.5">
-            {passRate}%
-          </div>
-        </div>
-      </div>
-
-      {/* Test Cases Table with AC Mapping */}
-      <div className="bg-gray-950 border border-gray-800 rounded-lg overflow-hidden">
-        <div className="px-4 py-2.5 bg-gray-900/80 border-b border-gray-800 text-xs font-semibold uppercase tracking-wider text-gray-300 flex items-center justify-between">
-          <span>Test Suite Executions</span>
+      {/* Test cases with AC mapping */}
+      <div className="overflow-hidden rounded-xl border border-gray-800/80 bg-gray-900/40">
+        <div className="flex items-center justify-between border-b border-gray-800/80 px-5 py-3">
+          <span className="text-xs font-medium text-gray-300">Test suite</span>
           <span className="font-mono text-[11px] text-gray-500">
-            {testCases.length} mapped test cases
+            {testCases.length > 0
+              ? `${testCases.length} mapped case${testCases.length === 1 ? '' : 's'}`
+              : 'Summary only'}
           </span>
         </div>
 
-        <div className="divide-y divide-gray-800/60 max-h-[420px] overflow-y-auto">
+        <div className="max-h-[420px] divide-y divide-gray-800/60 overflow-y-auto">
           {loading ? (
-            <div className="text-center py-12 text-xs text-gray-500 animate-pulse">
-              Loading test report...
-            </div>
+            <div className="py-12 text-center text-xs text-gray-500">Loading test report…</div>
           ) : testCases.length === 0 ? (
-            <div className="text-center py-12 text-xs text-gray-500">
+            <div className="py-12 text-center text-xs text-gray-500">
               {totalCount > 0 ? (
-                <div className="space-y-1">
-                  <div className="text-emerald-400 font-semibold flex items-center justify-center gap-1.5">
-                    <CheckCircle className="w-4 h-4" /> All {passedCount} Acceptance Tests Passed!
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-center gap-1.5 text-emerald-300">
+                    <CheckCircle className="h-4 w-4" />
+                    <span className="font-medium">
+                      All {passedCount} acceptance tests passed
+                    </span>
                   </div>
-                  <div className="text-[11px] text-gray-500">
-                    Acceptance Criteria verified against implementation under src/.
+                  <div className="text-[11px] text-gray-600">
+                    Per-case detail was not written to test_report.json for this run.
                   </div>
                 </div>
               ) : (
-                'No tests executed yet. Waiting for TESTING stage...'
+                'No tests executed yet — the TESTING stage has not run.'
               )}
             </div>
           ) : (
@@ -179,56 +186,54 @@ export const TestsView: React.FC<TestsViewProps> = ({
               const isPassed = tc.status === 'passed';
 
               return (
-                <div key={idx} className="p-3 text-xs font-mono transition-colors hover:bg-gray-900/30">
+                <div key={idx} className="px-4 py-3 text-xs transition-colors hover:bg-gray-800/25">
                   <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex min-w-0 items-center gap-2.5">
                       <button
                         onClick={() => toggleTest(idx)}
                         disabled={!tc.failure_message}
-                        className={`text-gray-400 ${tc.failure_message ? 'hover:text-white cursor-pointer' : 'cursor-default opacity-40'}`}
+                        className={`text-gray-500 ${tc.failure_message ? 'cursor-pointer hover:text-white' : 'cursor-default opacity-40'}`}
                       >
                         {isExpanded ? (
-                          <ChevronDown className="w-3.5 h-3.5" />
+                          <ChevronDown className="h-3.5 w-3.5" />
                         ) : (
-                          <ChevronRight className="w-3.5 h-3.5" />
+                          <ChevronRight className="h-3.5 w-3.5" />
                         )}
                       </button>
 
-                      {/* AC Badge */}
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-950 text-indigo-300 border border-indigo-700/50 shrink-0">
+                      {/* AC badge */}
+                      <span className="shrink-0 rounded border border-indigo-800/70 bg-indigo-950/60 px-1.5 py-0.5 font-mono text-[10px] font-medium text-indigo-300">
                         {tc.ac_id || 'AC-1'}
                       </span>
 
-                      <span className="text-gray-200 truncate font-semibold">
-                        {tc.name}
-                      </span>
+                      <span className="truncate font-medium text-gray-200">{tc.name}</span>
                     </div>
 
-                    <div className="flex items-center gap-3 shrink-0">
+                    <div className="flex shrink-0 items-center gap-3">
                       {tc.duration_s !== undefined && (
-                        <span className="text-[11px] text-gray-500 flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
+                        <span className="flex items-center gap-1 text-[11px] text-gray-500">
+                          <Clock className="h-3 w-3" />
                           <span>{tc.duration_s.toFixed(2)}s</span>
                         </span>
                       )}
 
                       {isPassed ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-950/80 text-emerald-400 border border-emerald-700/50">
-                          <CheckCircle className="w-3 h-3" /> PASSED
+                        <span className="inline-flex items-center gap-1 rounded border border-emerald-800/70 bg-emerald-950/40 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                          <CheckCircle className="h-3 w-3" /> Passed
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-950/80 text-rose-400 border border-rose-700/50">
-                          <XCircle className="w-3 h-3" /> FAILED
+                        <span className="inline-flex items-center gap-1 rounded border border-rose-800/70 bg-rose-950/40 px-1.5 py-0.5 text-[10px] font-medium text-rose-300">
+                          <XCircle className="h-3 w-3" /> Failed
                         </span>
                       )}
                     </div>
                   </div>
 
-                  {/* Expandable Failure Trace */}
+                  {/* Expandable failure trace */}
                   {isExpanded && tc.failure_message && (
-                    <div className="mt-2.5 p-3 rounded-md bg-rose-950/20 border border-rose-800/40 text-[11px] text-rose-300 overflow-x-auto whitespace-pre-wrap">
-                      <div className="text-[10px] font-bold uppercase text-rose-400 mb-1 flex items-center gap-1">
-                        <AlertTriangle className="w-3 h-3" /> Failure Traceback
+                    <div className="mt-2.5 overflow-x-auto whitespace-pre-wrap rounded-md border border-rose-900/60 bg-rose-950/20 p-3 font-mono text-[11px] text-rose-300">
+                      <div className="mb-1 flex items-center gap-1 text-[10px] font-medium text-rose-400">
+                        <AlertTriangle className="h-3 w-3" /> Failure traceback
                       </div>
                       {tc.failure_message}
                     </div>

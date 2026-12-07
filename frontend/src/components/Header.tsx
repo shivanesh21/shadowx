@@ -1,6 +1,18 @@
 import React, { useState } from 'react';
-import { Cpu, Play, Clock, Zap, Activity, History, BarChart2, GitCompare, XCircle } from 'lucide-react';
+import {
+  Activity,
+  BarChart2,
+  Clock,
+  Cpu,
+  GitCompare,
+  History,
+  Play,
+  XCircle,
+  Zap,
+} from 'lucide-react';
 import { RunState, ActiveView } from '../types';
+import { cn } from './ui';
+import { fmtCount, fmtCost } from '../lib/format';
 
 interface HeaderProps {
   activeView: ActiveView;
@@ -10,6 +22,20 @@ interface HeaderProps {
   onCancel?: () => void;
 }
 
+const NAV: { id: ActiveView; label: string; icon: React.ElementType }[] = [
+  { id: 'launch', label: 'Launch', icon: Play },
+  { id: 'run', label: 'Run', icon: Activity },
+  { id: 'history', label: 'History', icon: History },
+  { id: 'metrics', label: 'Metrics', icon: BarChart2 },
+  { id: 'compare', label: 'Compare', icon: GitCompare },
+];
+
+const clock = (secs: number) => {
+  const m = Math.floor(secs / 60);
+  const s = Math.floor(secs % 60);
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+};
+
 export const Header: React.FC<HeaderProps> = ({
   activeView,
   onNavigate,
@@ -18,188 +44,161 @@ export const Header: React.FC<HeaderProps> = ({
   onCancel,
 }) => {
   const [cancelling, setCancelling] = useState(false);
-  const formatTime = (secs: number) => {
-    const mins = Math.floor(secs / 60);
-    const s = Math.floor(secs % 60);
-    return `${mins.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-  };
+  const rawStatus: string = runState?.status ?? '';
+  const runStatus =
+    rawStatus === 'success' || rawStatus === 'completed' ? 'done' : rawStatus;
 
-  const getStatusBadge = () => {
-    if (!runState) return null;
-    const status = runState.status;
-    if (status === 'running') {
-      return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-950/80 text-indigo-400 border border-indigo-700/50">
-          <span className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse-fast" />
-          RUNNING ({runState.current_stage})
-        </span>
-      );
-    }
-    if (status === 'done') {
-      return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-950/80 text-emerald-400 border border-emerald-700/50">
-          <span className="w-2 h-2 rounded-full bg-emerald-500" />
-          COMPLETED
-        </span>
-      );
-    }
-    if (status === 'failed') {
-      return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-rose-950/80 text-rose-400 border border-rose-700/50">
-          <span className="w-2 h-2 rounded-full bg-rose-500" />
-          FAILED
-        </span>
-      );
-    }
-    if (status === 'cancelled') {
-      return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-950/80 text-amber-400 border border-amber-700/50">
-          CANCELLED
-        </span>
-      );
-    }
-    return null;
-  };
+  const statusTone =
+    runStatus === 'done'
+      ? 'text-emerald-300 border-emerald-800/70 bg-emerald-950/30'
+      : runStatus === 'failed'
+      ? 'text-rose-300 border-rose-800/70 bg-rose-950/30'
+      : runStatus === 'cancelled'
+      ? 'text-amber-300 border-amber-800/70 bg-amber-950/30'
+      : 'text-indigo-300 border-indigo-800/70 bg-indigo-950/30';
+
+  const statusDot =
+    runStatus === 'done'
+      ? 'bg-emerald-400'
+      : runStatus === 'failed'
+      ? 'bg-rose-400'
+      : runStatus === 'cancelled'
+      ? 'bg-amber-400'
+      : 'bg-indigo-400 animate-pulse-fast';
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-gray-800 bg-gray-950/85 backdrop-blur-md">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-        {/* Left: Branding */}
-        <div className="flex items-center gap-6">
-          <div
-            onClick={() => onNavigate('launch')}
-            className="flex items-center gap-2.5 cursor-pointer group"
-          >
-            <div className="w-9 h-9 rounded-lg bg-gradient-to-tr from-indigo-600 to-cyan-500 flex items-center justify-center shadow-lg shadow-indigo-500/20 group-hover:shadow-indigo-500/40 transition-shadow">
-              <Cpu className="w-5 h-5 text-white" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-extrabold text-base tracking-tight bg-gradient-to-r from-white via-gray-200 to-indigo-300 bg-clip-text text-transparent">
-                  ShadowX Factory
-                </span>
-                <span className="text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded bg-indigo-900/60 text-indigo-300 border border-indigo-700/40">
-                  Agentic SDLC
-                </span>
-              </div>
-              <p className="text-[11px] text-gray-400 leading-none">
-                Autonomous Multi-Agent Software Factory
-              </p>
-            </div>
-          </div>
+    <header className="sticky top-0 z-40 border-b border-gray-800/80 bg-gray-950/85 backdrop-blur-xl">
+      <div className="mx-auto flex h-14 w-full max-w-[1360px] items-center gap-3 px-4 sm:gap-4 sm:px-6">
+        {/* Brand: one line, no stacked subtitle competing with the nav. */}
+        <button
+          type="button"
+          onClick={() => onNavigate('launch')}
+          className="group flex shrink-0 items-center gap-2.5"
+          title="ShadowX Factory"
+        >
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-sm shadow-indigo-950/50 transition-colors group-hover:bg-indigo-500">
+            <Cpu className="h-[18px] w-[18px]" />
+          </span>
+          <span className="flex items-baseline gap-1.5">
+            <span className="text-[15px] font-semibold tracking-tight text-white">
+              ShadowX
+            </span>
+            <span className="hidden rounded border border-gray-700/80 bg-gray-900 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.12em] text-gray-400 sm:inline">
+              Factory
+            </span>
+          </span>
+        </button>
 
-          {/* Navigation links */}
-          <nav className="hidden md:flex items-center gap-1 ml-4 border-l border-gray-800 pl-4">
-            <button
-              onClick={() => onNavigate('launch')}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                activeView === 'launch'
-                  ? 'bg-gray-800 text-white'
-                  : 'text-gray-400 hover:text-gray-200 hover:bg-gray-900'
-              }`}
-            >
-              <span className="flex items-center gap-1.5">
-                <Play className="w-3.5 h-3.5" /> Launch
-              </span>
-            </button>
-            <button
-              onClick={() => onNavigate('run')}
-              disabled={!runState}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                activeView === 'run'
-                  ? 'bg-gray-800 text-white'
-                  : !runState
-                  ? 'text-gray-600 cursor-not-allowed'
-                  : 'text-gray-400 hover:text-gray-200 hover:bg-gray-900'
-              }`}
-            >
-              <span className="flex items-center gap-1.5">
-                <Activity className="w-3.5 h-3.5" /> Run View
-              </span>
-            </button>
-            <button
-              onClick={() => onNavigate('history')}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                activeView === 'history'
-                  ? 'bg-gray-800 text-white'
-                  : 'text-gray-400 hover:text-gray-200 hover:bg-gray-900'
-              }`}
-            >
-              <span className="flex items-center gap-1.5">
-                <History className="w-3.5 h-3.5" /> History
-              </span>
-            </button>
-            <button
-              onClick={() => onNavigate('metrics')}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                activeView === 'metrics'
-                  ? 'bg-gray-800 text-white'
-                  : 'text-gray-400 hover:text-gray-200 hover:bg-gray-900'
-              }`}
-            >
-              <span className="flex items-center gap-1.5">
-                <BarChart2 className="w-3.5 h-3.5" /> Metrics
-              </span>
-            </button>
-            <button
-              onClick={() => onNavigate('compare')}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                activeView === 'compare'
-                  ? 'bg-gray-800 text-white'
-                  : 'text-gray-400 hover:text-gray-200 hover:bg-gray-900'
-              }`}
-            >
-              <span className="flex items-center gap-1.5">
-                <GitCompare className="w-3.5 h-3.5" /> Compare
-              </span>
-            </button>
-          </nav>
-        </div>
-
-        {/* Right: Telemetry counters & active run pill */}
-        <div className="flex items-center gap-4">
-          {runState && (
-            <div className="flex items-center gap-3 text-xs text-gray-400">
-              {getStatusBadge()}
-
-              <div className="hidden sm:flex items-center gap-1 bg-gray-900 border border-gray-800 px-2.5 py-1 rounded-md font-mono">
-                <Clock className="w-3.5 h-3.5 text-gray-500" />
-                <span>{formatTime(elapsedSeconds)}</span>
-              </div>
-
-              <div className="hidden sm:flex items-center gap-1 bg-gray-900 border border-gray-800 px-2.5 py-1 rounded-md font-mono">
-                <Zap className="w-3.5 h-3.5 text-indigo-400" />
-                <span>{runState.tokens.toLocaleString()} tok</span>
-                {runState.cost_usd !== undefined && runState.cost_usd > 0 && (
-                  <span className="text-emerald-400 ml-1">(${runState.cost_usd.toFixed(4)})</span>
+        {/* Primary navigation — a segmented control, not floating pills. */}
+        <nav className="ml-2 hidden min-w-0 items-center gap-0.5 rounded-lg border border-gray-800/80 bg-gray-900/60 p-1 md:flex">
+          {NAV.map(({ id, label, icon: Icon }) => {
+            const active = activeView === id;
+            const disabled = id === 'run' && !runState;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onNavigate(id)}
+                disabled={disabled}
+                aria-current={active ? 'page' : undefined}
+                className={cn(
+                  'flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
+                  active
+                    ? 'bg-gray-800 text-white shadow-sm'
+                    : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200',
+                  disabled && 'cursor-not-allowed text-gray-600 hover:bg-transparent hover:text-gray-600'
                 )}
-              </div>
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </nav>
 
-              <span className="hidden lg:inline text-[11px] font-mono text-gray-500">
-                #{runState.run_id.slice(-8)}
+        {/* Live run telemetry. Each piece drops out before it can overflow. */}
+        <div className="ml-auto flex min-w-0 items-center gap-2">
+          {runState && (
+            <>
+              <span
+                className={cn(
+                  'flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-medium',
+                  statusTone
+                )}
+                title={runState.status === 'running' ? runState.current_stage : undefined}
+              >
+                <span className={cn('h-1.5 w-1.5 rounded-full', statusDot)} />
+                <span className="capitalize">{runStatus}</span>
+                {runStatus === 'running' && (
+                  <span className="hidden font-mono text-[10px] opacity-70 sm:inline">
+                    {runState.current_stage}
+                  </span>
+                )}
               </span>
 
-              {/* Cancel button — only shown while the run is actively running */}
-              {runState.status === 'running' && onCancel && (
+              {runStatus === 'running' && (
+                <span className="hidden items-center gap-1 rounded-md border border-gray-800 bg-gray-900/60 px-2 py-1 font-mono text-[11px] text-gray-300 sm:flex">
+                  <Clock className="h-3 w-3 text-gray-500" />
+                  {clock(elapsedSeconds)}
+                </span>
+              )}
+
+              <span
+                className="hidden items-center gap-1 rounded-md border border-gray-800 bg-gray-900/60 px-2 py-1 font-mono text-[11px] text-gray-300 xl:flex"
+                title={`${fmtCount(runState.tokens)} tokens${runState.cost_usd ? ` · ${fmtCost(runState.cost_usd)}` : ''}`}
+              >
+                <Zap className="h-3 w-3 text-indigo-400" />
+                {fmtCount(runState.tokens)}
+                <span className="text-gray-600">tok</span>
+              </span>
+
+              {runStatus === 'running' && onCancel && (
                 <button
+                  type="button"
                   onClick={async () => {
                     setCancelling(true);
-                    await onCancel();
-                    setCancelling(false);
+                    try {
+                      await onCancel();
+                    } finally {
+                      setCancelling(false);
+                    }
                   }}
                   disabled={cancelling}
                   title="Cancel this run"
-                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium
-                             bg-rose-950/80 text-rose-400 border border-rose-700/50
-                             hover:bg-rose-900/80 hover:text-rose-300 transition-colors
-                             disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="flex items-center gap-1.5 rounded-lg border border-rose-800/70 bg-rose-950/40 px-2 py-1.5 text-[11px] font-medium text-rose-300 transition-colors hover:bg-rose-900/40 disabled:opacity-50"
                 >
-                  <XCircle className="w-3.5 h-3.5" />
-                  {cancelling ? 'Cancelling…' : 'Cancel Run'}
+                  <XCircle className="h-3.5 w-3.5" />
+                  <span className="hidden lg:inline">{cancelling ? 'Cancelling…' : 'Cancel'}</span>
                 </button>
               )}
-            </div>
+            </>
           )}
+        </div>
+      </div>
+
+      {/* Mobile navigation: its own row so labels never wrap the brand. */}
+      <div className="border-t border-gray-800/60 md:hidden">
+        <div className="mx-auto flex max-w-[1360px] items-center gap-1 overflow-x-auto px-3 py-2">
+          {NAV.map(({ id, label, icon: Icon }) => {
+            const active = activeView === id;
+            const disabled = id === 'run' && !runState;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onNavigate(id)}
+                disabled={disabled}
+                className={cn(
+                  'flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium',
+                  active ? 'bg-gray-800 text-white' : 'text-gray-400',
+                  disabled && 'text-gray-600'
+                )}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {label}
+              </button>
+            );
+          })}
         </div>
       </div>
     </header>

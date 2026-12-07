@@ -156,56 +156,54 @@ export const CodeView: React.FC<CodeViewProps> = ({ runId, diffEvents }) => {
   const fileTree = buildTree(fileList);
 
   return (
-    <div className="bg-gray-900/90 border border-gray-800 rounded-xl p-5 shadow-xl backdrop-blur-sm">
-      {/* Top Bar: Tabs & Download ZIP */}
-      <div className="flex items-center justify-between pb-3 border-b border-gray-800 mb-4 flex-wrap gap-2">
-        <div className="flex items-center gap-2">
+    <div className="rounded-xl border border-gray-800/80 bg-gray-900/40 p-5">
+      {/* Top bar: view switch and the ZIP download. */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-gray-800/80 pb-3">
+        <div className="flex items-center gap-0.5 rounded-md border border-gray-800/80 bg-gray-950/60 p-0.5">
           <button
             onClick={() => setActiveTab('files')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-              activeTab === 'files'
-                ? 'bg-indigo-600 text-white'
-                : 'bg-gray-950 text-gray-400 hover:text-gray-200'
+            className={`flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition-colors ${
+              activeTab === 'files' ? 'bg-gray-800 text-white' : 'text-gray-500 hover:text-gray-300'
             }`}
           >
-            <Code2 className="w-3.5 h-3.5" />
-            <span>Workspace Files ({fileList.length})</span>
+            <Code2 className="h-3.5 w-3.5" />
+            <span>Files</span>
+            <span className="font-mono text-[10px] text-gray-500">{fileList.length}</span>
           </button>
 
           <button
             onClick={() => setActiveTab('diffs')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-              activeTab === 'diffs'
-                ? 'bg-indigo-600 text-white'
-                : 'bg-gray-950 text-gray-400 hover:text-gray-200'
+            className={`flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition-colors ${
+              activeTab === 'diffs' ? 'bg-gray-800 text-white' : 'text-gray-500 hover:text-gray-300'
             }`}
           >
-            <GitCommit className="w-3.5 h-3.5" />
-            <span>Agent Diffs ({diffEvents.length})</span>
+            <GitCommit className="h-3.5 w-3.5" />
+            <span>Diffs</span>
+            <span className="font-mono text-[10px] text-gray-500">{diffEvents.length}</span>
           </button>
         </div>
 
         <a
           href={getZipDownloadUrl(runId)}
           download
-          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white flex items-center gap-1.5 shadow-lg shadow-indigo-600/20 transition-all"
+          className="flex items-center gap-1.5 rounded-lg border border-indigo-500/60 bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-indigo-500"
         >
-          <Download className="w-3.5 h-3.5" />
-          <span>Download Workspace ZIP</span>
+          <Download className="h-3.5 w-3.5" />
+          <span>Download ZIP</span>
         </a>
       </div>
 
-      {/* Main Tab Content */}
+      {/* Main tab content */}
       {activeTab === 'files' ? (
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          {/* File Tree Column */}
-          <div className="md:col-span-1 bg-gray-950 border border-gray-800 rounded-lg p-3 max-h-[560px] overflow-y-auto">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2 flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Workspace Tree</span>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+          {/* File tree */}
+          <div className="max-h-[560px] overflow-y-auto rounded-lg border border-gray-800/80 bg-gray-950/50 p-3 md:col-span-1">
+            <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-gray-500">
+              <Layers className="h-3.5 w-3.5 text-indigo-400/80" />
+              <span>Workspace</span>
             </div>
             {fileList.length === 0 ? (
-              <div className="text-xs text-gray-500 py-6 text-center">
+              <div className="py-6 text-center text-xs text-gray-500">
                 No workspace files generated yet.
               </div>
             ) : (
@@ -213,17 +211,17 @@ export const CodeView: React.FC<CodeViewProps> = ({ runId, diffEvents }) => {
             )}
           </div>
 
-          {/* Code Viewer Column */}
-          <div className="md:col-span-3 bg-gray-950 border border-gray-800 rounded-lg p-4 flex flex-col max-h-[560px]">
-            {/* Viewer Header */}
-            <div className="flex items-center justify-between pb-2 mb-3 border-b border-gray-800">
-              <span className="font-mono text-xs text-gray-200 font-semibold truncate">
+          {/* Code viewer */}
+          <div className="flex max-h-[560px] flex-col rounded-lg border border-gray-800/80 bg-gray-950/50 p-4 md:col-span-3">
+            {/* Viewer header */}
+            <div className="mb-3 flex items-center justify-between border-b border-gray-800/80 pb-2">
+              <span className="truncate font-mono text-xs font-medium text-gray-200">
                 {selectedFile || 'Select a file to inspect'}
               </span>
               {selectedFile && (
                 <button
                   onClick={handleCopy}
-                  className="px-2 py-1 rounded text-[11px] bg-gray-900 border border-gray-800 text-gray-400 hover:text-white flex items-center gap-1 transition-colors"
+                  className="flex items-center gap-1 rounded-md border border-gray-800 bg-gray-900 px-2 py-1 text-[11px] text-gray-400 transition-colors hover:text-white"
                 >
                   {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                   <span>{copied ? 'Copied' : 'Copy'}</span>
@@ -269,16 +267,16 @@ export const CodeView: React.FC<CodeViewProps> = ({ runId, diffEvents }) => {
                 key={idx}
                 className="rounded-lg border border-gray-800 bg-gray-950 overflow-hidden font-mono text-xs"
               >
-                {/* Diff Header */}
-                <div className="px-3 py-2 bg-gray-900/80 border-b border-gray-800 flex items-center justify-between">
+                {/* Diff header */}
+                <div className="flex items-center justify-between border-b border-gray-800/80 bg-gray-900/60 px-3 py-2">
                   <div className="flex items-center gap-2">
-                    <GitCommit className="w-3.5 h-3.5 text-amber-400" />
-                    <span className="font-semibold text-white">{diff.path}</span>
+                    <GitCommit className="h-3.5 w-3.5 text-amber-500/80" />
+                    <span className="font-medium text-white">{diff.path}</span>
                   </div>
                   {diff.agent_name && (
-                    <span className="px-2 py-0.5 rounded text-[10px] bg-indigo-950 border border-indigo-700/50 text-indigo-300 flex items-center gap-1">
-                      <Sparkles className="w-3 h-3 text-indigo-400" />
-                      <span>Changed by {diff.agent_name}</span>
+                    <span className="flex items-center gap-1 rounded border border-gray-800 bg-gray-950 px-1.5 py-0.5 text-[10px] text-gray-400">
+                      <Sparkles className="h-3 w-3 text-indigo-400/80" />
+                      <span>{diff.agent_name}</span>
                     </span>
                   )}
                 </div>

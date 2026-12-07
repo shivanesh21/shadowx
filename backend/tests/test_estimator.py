@@ -33,9 +33,9 @@ def test_complexity_presets_structure():
 
     # Steps & debug iterations budgets
     assert easy["max_steps_per_stage"] == 5
-    assert easy["max_debug_iterations"] == 2
-    assert medium["max_debug_iterations"] == 2
-    assert hard["max_debug_iterations"] == 4
+    assert easy["max_debug_iterations"] is None
+    assert medium["max_debug_iterations"] is None
+    assert hard["max_debug_iterations"] is None
 
     # Scope directives exist
     assert "EASY" in easy["scope_prompt"]

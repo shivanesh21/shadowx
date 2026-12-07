@@ -22,8 +22,8 @@ COMPLEXITY_PRESETS = {
         "max_run_tokens": 120_000,
         "max_stage_tokens": 60_000,
         "max_steps_per_stage": 5,
-        "max_debug_iterations": 2,
-        "scope_desc": "Minimal single-file implementation, fast path, up to 2 debug iterations.",
+        "max_debug_iterations": None,
+        "scope_desc": "Minimal single-file implementation, fast path, adaptive debug cycles.",
         "scope_prompt": (
             "CRITICAL SCOPE DIRECTIVE (EASY PRESET): Keep implementation strictly minimal. "
             "Write the simplest working solution in a single source file under src/. "
@@ -43,12 +43,12 @@ COMPLEXITY_PRESETS = {
         "max_run_tokens": 260_000,
         "max_stage_tokens": 120_000,
         "max_steps_per_stage": 5,
-        "max_debug_iterations": 2,
-        "scope_desc": "Standard modular architecture, happy path + core error handling, up to 2 debug iterations.",
+        "max_debug_iterations": None,
+        "scope_desc": "Standard modular architecture, happy path + core error handling, adaptive debug cycles.",
         "scope_prompt": (
             "CRITICAL SCOPE DIRECTIVE (MEDIUM PRESET): Follow standard clean architecture. "
             "Implement primary functional requirements with clean modular separation and basic error handling. "
-            "Write comprehensive tests verifying acceptance criteria. Up to 2 debug iterations allowed. "
+            "Write comprehensive tests verifying acceptance criteria. Debug until all requirements pass. "
             "Target completion within 4 minutes."
         ),
         "stage_deadlines_s": {
@@ -64,12 +64,12 @@ COMPLEXITY_PRESETS = {
         "max_run_tokens": 400_000,
         "max_stage_tokens": 180_000,
         "max_steps_per_stage": 6,
-        "max_debug_iterations": 4,
-        "scope_desc": "Full production-grade modular design, edge cases, validation, up to 4 debug iterations.",
+        "max_debug_iterations": None,
+        "scope_desc": "Full production-grade modular design, edge cases, validation, adaptive debug cycles.",
         "scope_prompt": (
             "CRITICAL SCOPE DIRECTIVE (HARD PRESET): Produce a production-grade, highly robust implementation. "
             "Cover edge cases, strict input validation, clear domain separation, and comprehensive test suites. "
-            "Up to 4 debug iterations allowed. Target completion within 5 minutes."
+            "Debug until all requirements pass. Target completion within 5 minutes."
         ),
         "stage_deadlines_s": {
             "ANALYSIS": 50.0, "DESIGN": 50.0, "CODING": 110.0, "TESTING": 60.0,

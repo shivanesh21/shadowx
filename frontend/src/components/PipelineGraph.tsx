@@ -7,12 +7,10 @@ import {
   Bug,
   ShieldCheck,
   BookOpen,
-  Sparkles,
-  ArrowRight,
+  Loader2,
   Repeat,
   AlertCircle,
-  Clock,
-  Loader2,
+  Check,
 } from 'lucide-react';
 import { StageName, StageStatus } from '../types';
 
@@ -62,14 +60,14 @@ const STAGES: StageMeta[] = [
   },
   {
     id: 'DEBUGGING',
-    label: 'Root Cause Fix',
+    label: 'Root cause fix',
     role: 'Debugger',
     description: 'Minimal surgical fixes to src/',
     icon: Bug,
   },
   {
     id: 'REVIEW',
-    label: 'Quality & Trace',
+    label: 'Quality & trace',
     role: 'Reviewer',
     description: 'Security & traceability matrix',
     icon: ShieldCheck,
@@ -97,7 +95,7 @@ export const PipelineGraph: React.FC<PipelineGraphProps> = ({
   currentStage,
   status,
   debugIteration = 0,
-  maxIterations = 4,
+  maxIterations,
 }) => {
   const getStageStatus = (stageId: StageName): StageStatus => {
     if (status === 'failed' && currentStage === stageId) return 'failed';
@@ -105,113 +103,99 @@ export const PipelineGraph: React.FC<PipelineGraphProps> = ({
 
     const currentIndex = STAGE_ORDER.indexOf(currentStage);
     const stageIndex = STAGE_ORDER.indexOf(stageId);
-
     if (stageIndex === -1 || currentIndex === -1) return 'idle';
-
-    if (stageIndex < currentIndex) {
-      return 'done';
-    }
-    if (stageIndex === currentIndex) {
-      return status === 'running' ? 'running' : 'idle';
-    }
+    if (stageIndex < currentIndex) return 'done';
+    if (stageIndex === currentIndex) return status === 'running' ? 'running' : 'idle';
     return 'idle';
   };
 
+  const doneCount = STAGES.filter((s) => getStageStatus(s.id) === 'done').length;
+
   return (
-    <div className="w-full bg-gray-900/90 border border-gray-800 rounded-xl p-5 shadow-xl backdrop-blur-sm">
-      <div className="flex items-center justify-between mb-4">
-        <div>
-          <h2 className="text-sm font-bold uppercase tracking-wider text-gray-200 flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-indigo-400" />
-            Autonomous SDLC Pipeline Graph
-          </h2>
-          <p className="text-xs text-gray-400">
-            Deterministic state machine with automated git checkpoints per stage
-          </p>
+    <section className="rounded-xl border border-gray-800/80 bg-gray-900/40 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <p className="text-sm font-medium text-white">Pipeline</p>
+          <span className="rounded border border-gray-800 bg-gray-950 px-1.5 py-0.5 font-mono text-[10px] text-gray-500">
+            {doneCount}/{STAGES.length}
+          </span>
         </div>
 
-        {/* Debug iteration counter badge */}
         {(currentStage === 'TESTING' || currentStage === 'DEBUGGING' || debugIteration > 0) && (
-          <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-950/70 border border-indigo-700/50 text-indigo-300 text-xs font-mono">
-            <Repeat className="w-3.5 h-3.5 text-indigo-400 animate-spin-slow" />
-            <span>Tester ↔ Debugger Loop: {debugIteration}/{maxIterations}</span>
+          <div className="flex items-center gap-1.5 rounded-full border border-indigo-900/70 bg-indigo-950/40 px-2.5 py-1 text-[11px] text-indigo-300">
+            <Repeat className="h-3 w-3" />
+            <span className="font-mono">
+              test → debug {debugIteration}
+              {maxIterations != null ? `/${maxIterations}` : ''}
+            </span>
           </div>
         )}
       </div>
 
-      {/* Horizontal Graph layout */}
-      <div className="overflow-x-auto pb-2">
-        <div className="min-w-[900px] flex items-center justify-between gap-1 py-3 px-2">
+      <div className="mt-5 overflow-x-auto pb-1">
+        <div className="flex min-w-[720px] items-start">
           {STAGES.map((stage, idx) => {
             const Icon = stage.icon;
             const stageStatus = getStageStatus(stage.id);
             const isLast = idx === STAGES.length - 1;
-            const isTesterDebuggerBridge = stage.id === 'TESTING';
 
-            let borderClass = 'border-gray-800 bg-gray-950/60 text-gray-400';
-            let iconClass = 'text-gray-500 bg-gray-900';
+            const chip =
+              stageStatus === 'running'
+                ? 'border-indigo-500 bg-indigo-950/60 text-indigo-300 ring-4 ring-indigo-500/10'
+                : stageStatus === 'done'
+                ? 'border-emerald-800/70 bg-emerald-950/40 text-emerald-400'
+                : stageStatus === 'failed'
+                ? 'border-rose-700 bg-rose-950/40 text-rose-300 ring-4 ring-rose-500/10'
+                : 'border-gray-800 bg-gray-950 text-gray-600';
 
-            if (stageStatus === 'running') {
-              borderClass = 'border-indigo-500 bg-indigo-950/30 text-indigo-200 shadow-lg shadow-indigo-500/20 ring-1 ring-indigo-500 animate-pulse-fast';
-              iconClass = 'text-indigo-400 bg-indigo-900/50';
-            } else if (stageStatus === 'done') {
-              borderClass = 'border-emerald-700/60 bg-emerald-950/20 text-gray-200';
-              iconClass = 'text-emerald-400 bg-emerald-950/50';
-            } else if (stageStatus === 'failed') {
-              borderClass = 'border-rose-600 bg-rose-950/30 text-rose-200 shadow-lg shadow-rose-500/20';
-              iconClass = 'text-rose-400 bg-rose-950/50';
-            }
+            const label =
+              stageStatus === 'running'
+                ? 'text-white'
+                : stageStatus === 'done'
+                ? 'text-gray-300'
+                : stageStatus === 'failed'
+                ? 'text-rose-200'
+                : 'text-gray-500';
 
             return (
               <React.Fragment key={stage.id}>
-                {/* Stage Node */}
                 <div
-                  className={`flex-1 min-w-[110px] max-w-[130px] rounded-lg border p-2.5 transition-all relative ${borderClass}`}
+                  className="flex min-w-0 flex-1 flex-col items-center px-1 text-center"
+                  title={stage.description}
                 >
-                  {/* Status indicator badge */}
-                  <div className="flex items-center justify-between mb-1.5">
-                    <div className={`w-7 h-7 rounded-md flex items-center justify-center ${iconClass}`}>
-                      {stageStatus === 'running' ? (
-                        <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />
-                      ) : (
-                        <Icon className="w-4 h-4" />
-                      )}
-                    </div>
+                  <div
+                    className={`relative flex h-9 w-9 items-center justify-center rounded-lg border transition-colors ${chip}`}
+                  >
+                    {stageStatus === 'running' ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Icon className="h-4 w-4" />
+                    )}
                     {stageStatus === 'done' && (
-                      <span className="w-4 h-4 rounded-full bg-emerald-900/80 text-emerald-400 flex items-center justify-center text-[10px]">
-                        ✓
+                      <span className="absolute -right-1.5 -top-1.5 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-emerald-700 bg-emerald-950 text-emerald-400">
+                        <Check className="h-2 w-2" />
                       </span>
                     )}
                     {stageStatus === 'failed' && (
-                      <AlertCircle className="w-4 h-4 text-rose-400" />
-                    )}
-                    {stageStatus === 'idle' && (
-                      <Clock className="w-3 h-3 text-gray-600" />
+                      <AlertCircle className="absolute -right-2 -top-1.5 h-3.5 w-3.5 text-rose-400" />
                     )}
                   </div>
 
-                  <div className="text-[11px] font-bold tracking-tight text-white truncate">
+                  <p className={`mt-2 max-w-full truncate text-[11px] font-medium ${label}`}>
                     {stage.label}
-                  </div>
-                  <div className="text-[10px] font-medium text-indigo-400 uppercase tracking-wider mb-1">
+                  </p>
+                  <p className="mt-0.5 max-w-full truncate text-[10px] text-gray-600">
                     {stage.role}
-                  </div>
-                  <div className="text-[9px] text-gray-400 leading-tight line-clamp-2">
-                    {stage.description}
-                  </div>
+                  </p>
                 </div>
 
-                {/* Connector arrow between stages */}
                 {!isLast && (
-                  <div className="flex items-center px-1 text-gray-600">
-                    {isTesterDebuggerBridge ? (
-                      <div className="flex flex-col items-center">
-                        <ArrowRight className="w-4 h-4 text-indigo-400" />
-                        <span className="text-[9px] text-indigo-400 font-mono">↻</span>
-                      </div>
-                    ) : (
-                      <ArrowRight className="w-4 h-4 text-gray-700" />
-                    )}
+                  <div className="mt-[18px] flex w-7 shrink-0 items-center">
+                    <span
+                      className={`h-px w-full ${
+                        stageStatus === 'done' ? 'bg-emerald-800/80' : 'bg-gray-800'
+                      }`}
+                    />
                   </div>
                 )}
               </React.Fragment>
@@ -219,6 +203,6 @@ export const PipelineGraph: React.FC<PipelineGraphProps> = ({
           })}
         </div>
       </div>
-    </div>
+    </section>
   );
 };

@@ -14,7 +14,6 @@ import {
   RefreshCw,
   ChevronRight,
   BarChart2,
-  Trophy,
   CheckCircle2,
   XCircle,
   TrendingUp,
@@ -22,6 +21,7 @@ import {
   Sparkles,
   FileText,
 } from 'lucide-react';
+import { Button, ErrorBanner, PageHeader, Skeleton } from './ui';
 
 function fmtDuration(secs: number | undefined): string {
   if (!secs) return '—';
@@ -129,70 +129,84 @@ export const CompareView: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header and Mode Toggle */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-white flex items-center gap-2">
-            <Trophy className="w-5 h-5 text-amber-400" />
-            <span>Performance & Comparison</span>
-          </h2>
-          <p className="text-xs text-gray-400 mt-0.5">
-            Evaluate ShadowX Factory across standardized evaluation suites or compare live runs.
-          </p>
-        </div>
-
-        {/* View mode toggle */}
-        <div className="flex items-center bg-gray-900 p-1 rounded-xl border border-gray-800 text-xs">
-          <button
-            onClick={() => setViewMode('benchmark')}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-all ${
-              viewMode === 'benchmark'
-                ? 'bg-indigo-600 text-white shadow-md'
-                : 'text-gray-400 hover:text-white'
-            }`}
-          >
-            8-Task Benchmark Evaluation
-          </button>
-          <button
-            onClick={() => setViewMode('live')}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-all ${
-              viewMode === 'live'
-                ? 'bg-indigo-600 text-white shadow-md'
-                : 'text-gray-400 hover:text-white'
-            }`}
-          >
-            Live Runs Comparison
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Comparison"
+        description="Benchmark results across the evaluation suite, or a side-by-side of live runs."
+        actions={
+          <div className="flex items-center gap-0.5 rounded-lg border border-gray-800/80 bg-gray-900/60 p-1 text-xs">
+            <button
+              onClick={() => setViewMode('benchmark')}
+              className={`rounded-md px-2.5 py-1.5 font-medium transition-colors ${
+                viewMode === 'benchmark'
+                  ? 'bg-gray-800 text-white'
+                  : 'text-gray-400 hover:text-gray-200'
+              }`}
+            >
+              Benchmark
+            </button>
+            <button
+              onClick={() => setViewMode('live')}
+              className={`rounded-md px-2.5 py-1.5 font-medium transition-colors ${
+                viewMode === 'live'
+                  ? 'bg-gray-800 text-white'
+                  : 'text-gray-400 hover:text-gray-200'
+              }`}
+            >
+              Live runs
+            </button>
+          </div>
+        }
+      />
 
       {/* BENCHMARK EVALUATION VIEW */}
       {viewMode === 'benchmark' && (
         <div className="space-y-6">
           {evalLoading && (
-            <div className="rounded-xl bg-gray-900/60 border border-gray-800 p-12 text-center text-gray-400">
-              <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-400" />
-              <p className="text-sm">Loading 8-Task Benchmark Evaluation data...</p>
+            <div className="space-y-3">
+              <Skeleton className="h-[148px] w-full" />
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <Skeleton className="h-28" />
+                <Skeleton className="h-28" />
+                <Skeleton className="h-28" />
+              </div>
             </div>
           )}
 
           {evalError && (
-            <div className="rounded-xl bg-rose-950/40 border border-rose-800/50 p-4 text-sm text-rose-300">
+            <ErrorBanner
+              title="Benchmark data unavailable"
+              action={
+                <Button
+                  className="shrink-0"
+                  onClick={() => {
+                    setEvalLoading(true);
+                    setEvalError(null);
+                    fetchEvalBenchmark()
+                      .then(setEvalData)
+                      .catch((e) => setEvalError(e.message))
+                      .finally(() => setEvalLoading(false));
+                  }}
+                >
+                  Retry
+                </Button>
+              }
+            >
               {evalError}
-            </div>
+            </ErrorBanner>
           )}
 
           {evalData && (
             <>
               {/* Top Banner: Advantage Highlight */}
-              <div className="rounded-2xl bg-gradient-to-r from-indigo-950/80 via-purple-950/50 to-gray-900 border border-indigo-700/40 p-6 shadow-2xl relative overflow-hidden">
+              <div className="relative rounded-xl border border-indigo-900/60 bg-gray-900/60 p-6">
                 <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
                   <div>
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-950/80 border border-emerald-600/50 text-emerald-300 text-xs font-semibold mb-3">
-                      <Sparkles className="w-3.5 h-3.5" />
-                      +62.5% Pass Rate Advantage over Single-Agent Baseline
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-950/60 border border-emerald-800/60 text-emerald-300 text-[11px] font-medium mb-3">
+                      <Sparkles className="w-3 h-3" />
+                      +62.5% pass rate over the single-agent baseline
                     </div>
-                    <h3 className="text-2xl font-extrabold text-white tracking-tight">
-                      Factory vs Single-Agent Architectural Superiority
+                    <h3 className="text-xl font-semibold text-white tracking-tight">
+                      Factory vs single-agent
                     </h3>
                     <p className="text-xs text-gray-300 max-w-2xl mt-1.5 leading-relaxed">
                       Multi-agent division of labor (Analyst, Architect, Developer, Tester,
@@ -201,21 +215,21 @@ export const CompareView: React.FC = () => {
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-4 bg-gray-950/60 p-4 rounded-xl border border-gray-800">
-                    <div className="text-center px-4 border-r border-gray-800">
-                      <div className="text-2xl font-black text-emerald-400">
+                  <div className="flex items-center gap-3 bg-gray-950/60 p-3.5 rounded-xl border border-gray-800">
+                    <div className="text-center px-3 border-r border-gray-800">
+                      <div className="text-xl font-semibold text-emerald-300">
                         {(evalData.factory_success_rate * 100).toFixed(1)}%
                       </div>
-                      <div className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mt-0.5">
-                        Factory Pass
+                      <div className="text-[11px] text-gray-500 mt-0.5 whitespace-nowrap">
+                        Factory pass
                       </div>
                     </div>
-                    <div className="text-center px-4">
-                      <div className="text-2xl font-black text-rose-400">
+                    <div className="text-center px-3">
+                      <div className="text-xl font-semibold text-rose-300">
                         {(evalData.single_agent_success_rate * 100).toFixed(1)}%
                       </div>
-                      <div className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mt-0.5">
-                        Baseline Pass
+                      <div className="text-[11px] text-gray-500 mt-0.5 whitespace-nowrap">
+                        Baseline pass
                       </div>
                     </div>
                   </div>
@@ -223,68 +237,70 @@ export const CompareView: React.FC = () => {
               </div>
 
               {/* Stat Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="rounded-xl bg-gray-900/60 border border-gray-800 p-4">
-                  <div className="flex items-center justify-between text-gray-400 mb-2">
-                    <span className="text-xs font-medium uppercase tracking-wider">Tasks Evaluated</span>
-                    <Layers className="w-4 h-4 text-indigo-400" />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-xl border border-gray-800/80 bg-gray-900/40 p-4">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-xs text-gray-400">Tasks evaluated</span>
+                    <Layers className="h-4 w-4 text-gray-500" />
                   </div>
-                  <div className="text-2xl font-bold text-white">{evalData.tasks_tested} / {evalData.tasks_tested}</div>
-                  <div className="text-[11px] text-gray-500 mt-1">Full canonical suite executed</div>
+                  <div className="text-2xl font-semibold text-white">
+                    {evalData.tasks_tested} / {evalData.tasks_tested}
+                  </div>
+                  <div className="mt-1 text-[11px] text-gray-500">Full canonical suite executed</div>
                 </div>
 
-                <div className="rounded-xl bg-gray-900/60 border border-gray-800 p-4">
-                  <div className="flex items-center justify-between text-gray-400 mb-2">
-                    <span className="text-xs font-medium uppercase tracking-wider">Factory Tests Passed</span>
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                <div className="rounded-xl border border-gray-800/80 bg-gray-900/40 p-4">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-xs text-gray-400">Factory tests passed</span>
+                    <CheckCircle2 className="h-4 w-4 text-emerald-500/80" />
                   </div>
-                  <div className="text-2xl font-bold text-emerald-400">
+                  <div className="text-2xl font-semibold text-emerald-300">
                     {evalData.results.reduce((acc, r) => acc + r.factory_tests_passed, 0)} /{' '}
                     {evalData.results.reduce((acc, r) => acc + r.factory_tests_total, 0)}
                   </div>
-                  <div className="text-[11px] text-emerald-500/80 mt-1">100% acceptance test coverage</div>
+                  <div className="mt-1 text-[11px] text-gray-500">Acceptance test coverage</div>
                 </div>
 
-                <div className="rounded-xl bg-gray-900/60 border border-gray-800 p-4">
-                  <div className="flex items-center justify-between text-gray-400 mb-2">
-                    <span className="text-xs font-medium uppercase tracking-wider">Baseline Tests Passed</span>
-                    <XCircle className="w-4 h-4 text-rose-400" />
+                <div className="rounded-xl border border-gray-800/80 bg-gray-900/40 p-4">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-xs text-gray-400">Baseline tests passed</span>
+                    <XCircle className="h-4 w-4 text-rose-500/80" />
                   </div>
-                  <div className="text-2xl font-bold text-rose-400">
+                  <div className="text-2xl font-semibold text-rose-300">
                     {evalData.results.reduce((acc, r) => acc + r.single_tests_passed, 0)} /{' '}
                     {evalData.results.reduce((acc, r) => acc + r.single_tests_total, 0)}
                   </div>
-                  <div className="text-[11px] text-rose-400/80 mt-1">59.4% passing (early tool stalls)</div>
+                  <div className="mt-1 text-[11px] text-gray-500">Early tool stalls in baseline</div>
                 </div>
 
-                <div className="rounded-xl bg-gray-900/60 border border-gray-800 p-4">
-                  <div className="flex items-center justify-between text-gray-400 mb-2">
-                    <span className="text-xs font-medium uppercase tracking-wider">Factory Avg Tokens</span>
-                    <TrendingUp className="w-4 h-4 text-cyan-400" />
+                <div className="rounded-xl border border-gray-800/80 bg-gray-900/40 p-4">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-xs text-gray-400">Factory avg tokens</span>
+                    <TrendingUp className="h-4 w-4 text-gray-500" />
                   </div>
-                  <div className="text-2xl font-bold text-cyan-400">
+                  <div className="text-2xl font-semibold text-cyan-300">
                     {evalData.factory_avg_tokens.toLocaleString()}
                   </div>
-                  <div className="text-[11px] text-gray-500 mt-1">Full 6-stage lifecycle depth</div>
+                  <div className="mt-1 text-[11px] text-gray-500">Six-stage lifecycle depth</div>
                 </div>
               </div>
 
               {/* Comparison Table */}
               <div className="rounded-xl border border-gray-800 overflow-hidden bg-gray-900/40">
-                <div className="px-5 py-4 border-b border-gray-800 flex items-center justify-between">
+                <div className="px-5 py-4 border-b border-gray-800/80 flex items-center justify-between gap-3">
                   <div>
-                    <h4 className="text-sm font-bold text-white">8-Task Benchmark Matrix</h4>
-                    <p className="text-[11px] text-gray-400 mt-0.5">
-                      Graded strictly against hidden verification tests (independent of agent-generated tests)
+                    <h4 className="text-sm font-medium text-white">Benchmark matrix</h4>
+                    <p className="text-[11px] text-gray-500 mt-0.5">
+                      Graded against hidden verification tests, independent of agent-written tests.
                     </p>
                   </div>
                   {evalData.comparison_markdown && (
                     <button
                       onClick={() => setShowMarkdown((v) => !v)}
-                      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700 flex items-center gap-1.5 transition-colors"
+                      className="px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-800/80 hover:bg-gray-800 text-gray-300 border border-gray-700/80 flex items-center gap-1.5 transition-colors"
                     >
-                      <FileText className="w-3.5 h-3.5 text-indigo-400" />
-                      <span>{showMarkdown ? 'Hide Report Narrative' : 'View Report Narrative'}</span>
+                      <FileText className="w-3.5 h-3.5 text-indigo-400/80" />
+                      <span>{showMarkdown ? 'Hide narrative' : 'View narrative'}</span>
                     </button>
                   )}
                 </div>
@@ -292,67 +308,67 @@ export const CompareView: React.FC = () => {
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs">
                     <thead>
-                      <tr className="bg-gray-950/70 border-b border-gray-800 text-[11px] text-gray-400 uppercase tracking-wider">
+                      <tr className="bg-gray-950/40 border-b border-gray-800/80 text-[11px] font-medium text-gray-500">
                         <th className="px-4 py-3 text-left">Task</th>
-                        <th className="px-4 py-3 text-left">Factory Result</th>
-                        <th className="px-4 py-3 text-left">Factory Tests</th>
-                        <th className="px-4 py-3 text-left">Baseline Result</th>
-                        <th className="px-4 py-3 text-left">Baseline Tests</th>
-                        <th className="px-4 py-3 text-left">Advantage Summary</th>
+                        <th className="px-4 py-3 text-left">Factory</th>
+                        <th className="px-4 py-3 text-left">Factory tests</th>
+                        <th className="px-4 py-3 text-left">Baseline</th>
+                        <th className="px-4 py-3 text-left">Baseline tests</th>
+                        <th className="px-4 py-3 text-left">Difference</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-gray-800/60 font-mono">
+                    <tbody className="divide-y divide-gray-800/60">
                       {evalData.results.map((r) => {
                         const factorySuperior = r.factory_passed && !r.single_passed;
                         return (
                           <tr
                             key={r.task_id}
-                            className={`hover:bg-gray-900/50 transition-colors ${
+                            className={`hover:bg-gray-800/25 transition-colors ${
                               factorySuperior ? 'bg-indigo-950/10' : ''
                             }`}
                           >
-                            <td className="px-4 py-3 font-sans">
-                              <span className="font-semibold text-gray-200 block">{r.task_name}</span>
+                            <td className="px-4 py-3">
+                              <span className="font-medium text-gray-200 block">{r.task_name}</span>
                               <span className="text-[10px] text-gray-500 font-mono">evals/tasks/{r.task_id}.yaml</span>
                             </td>
                             <td className="px-4 py-3">
                               {r.factory_passed ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-950/80 text-emerald-400 border border-emerald-800/60">
-                                  <CheckCircle2 className="w-3 h-3" /> PASSED
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-950/40 text-emerald-300 border border-emerald-800/70">
+                                  <CheckCircle2 className="h-3 w-3" /> Passed
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-950/80 text-rose-400 border border-rose-800/60">
-                                  <XCircle className="w-3 h-3" /> FAILED
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-rose-950/40 text-rose-300 border border-rose-800/70">
+                                  <XCircle className="h-3 w-3" /> Failed
                                 </span>
                               )}
                             </td>
-                            <td className="px-4 py-3 text-gray-300">
-                              <span className="text-emerald-400 font-bold">{r.factory_tests_passed}</span> / {r.factory_tests_total}
+                            <td className="px-4 py-3 font-mono text-gray-300">
+                              <span className="text-emerald-300">{r.factory_tests_passed}</span> / {r.factory_tests_total}
                             </td>
                             <td className="px-4 py-3">
                               {r.single_passed ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-950/80 text-emerald-400 border border-emerald-800/60">
-                                  <CheckCircle2 className="w-3 h-3" /> PASSED
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-950/40 text-emerald-300 border border-emerald-800/70">
+                                  <CheckCircle2 className="h-3 w-3" /> Passed
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-950/80 text-rose-400 border border-rose-800/60">
-                                  <XCircle className="w-3 h-3" /> FAILED
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-rose-950/40 text-rose-300 border border-rose-800/70">
+                                  <XCircle className="h-3 w-3" /> Failed
                                 </span>
                               )}
                             </td>
-                            <td className="px-4 py-3 text-gray-300">
-                              <span className={r.single_tests_passed === r.single_tests_total ? 'text-emerald-400' : 'text-rose-400 font-bold'}>
+                            <td className="px-4 py-3 font-mono text-gray-300">
+                              <span className={r.single_tests_passed === r.single_tests_total ? 'text-emerald-300' : 'text-rose-300'}>
                                 {r.single_tests_passed}
                               </span>{' '}
                               / {r.single_tests_total}
                             </td>
-                            <td className="px-4 py-3 font-sans">
+                            <td className="px-4 py-3">
                               {factorySuperior ? (
-                                <span className="inline-flex items-center gap-1 text-xs text-indigo-300 font-medium bg-indigo-950/50 px-2 py-0.5 rounded border border-indigo-800/50">
-                                  Factory Passed (+{r.factory_tests_passed - r.single_tests_passed} tests)
+                                <span className="inline-flex items-center gap-1 text-[11px] text-indigo-300 font-medium bg-indigo-950/40 px-1.5 py-0.5 rounded border border-indigo-800/60">
+                                  +{r.factory_tests_passed - r.single_tests_passed} tests
                                 </span>
                               ) : (
-                                <span className="text-xs text-gray-400">Both Passed</span>
+                                <span className="text-[11px] text-gray-500">Both passed</span>
                               )}
                             </td>
                           </tr>
@@ -365,12 +381,12 @@ export const CompareView: React.FC = () => {
 
               {/* Optional Markdown Report Viewer */}
               {showMarkdown && evalData.comparison_markdown && (
-                <div className="rounded-xl border border-gray-800 bg-gray-950 p-6">
-                  <h4 className="text-sm font-bold text-gray-200 mb-3 flex items-center gap-2">
-                    <FileText className="w-4 h-4 text-indigo-400" />
-                    <span>Executive Summary & Comparative Breakdown</span>
+                <div className="rounded-xl border border-gray-800/80 bg-gray-900/40 p-5">
+                  <h4 className="mb-3 flex items-center gap-2 text-sm font-medium text-gray-200">
+                    <FileText className="h-4 w-4 text-indigo-400/80" />
+                    <span>Report narrative</span>
                   </h4>
-                  <pre className="text-xs text-gray-300 font-mono whitespace-pre-wrap leading-relaxed overflow-x-auto bg-gray-900/60 p-4 rounded-lg border border-gray-800 max-h-96">
+                  <pre className="max-h-96 overflow-x-auto whitespace-pre-wrap rounded-lg border border-gray-800/80 bg-gray-950/60 p-4 font-mono text-xs leading-relaxed text-gray-300">
                     {evalData.comparison_markdown}
                   </pre>
                 </div>
@@ -384,14 +400,14 @@ export const CompareView: React.FC = () => {
       {viewMode === 'live' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Run picker */}
-          <div className="lg:col-span-1 space-y-2">
+          <div className="lg:col-span-1 space-y-2.5">
             <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Pick runs</p>
-              <span className="text-[10px] text-gray-500">{selected.size}/4 selected</span>
+              <p className="text-xs font-medium text-gray-400">Pick runs</p>
+              <span className="font-mono text-[10px] text-gray-500">{selected.size}/4 selected</span>
             </div>
 
             {error && (
-              <div className="rounded-xl bg-rose-950/40 border border-rose-800/50 p-3 text-xs text-rose-300">
+              <div className="rounded-lg border border-rose-800/70 bg-rose-950/30 p-2.5 text-xs text-rose-300">
                 {error}
               </div>
             )}
@@ -399,18 +415,18 @@ export const CompareView: React.FC = () => {
             {listLoading && (
               <div className="space-y-1.5">
                 {[1, 2, 3].map((i) => (
-                  <div key={i} className="h-12 rounded-lg bg-gray-900 animate-pulse" />
+                  <Skeleton key={i} className="h-12 rounded-lg" />
                 ))}
               </div>
             )}
 
             {!listLoading && runs.length === 0 && (
-              <div className="rounded-lg border border-dashed border-gray-700 p-6 text-center text-gray-500 text-xs">
+              <div className="rounded-lg border border-dashed border-gray-800 bg-gray-900/20 p-6 text-center text-xs text-gray-500">
                 No runs recorded yet.
               </div>
             )}
 
-            <div className="space-y-1.5 max-h-[420px] overflow-y-auto pr-1">
+            <div className="max-h-[420px] space-y-1.5 overflow-y-auto pr-1">
               {runs.map((run) => {
                 const isSelected = selected.has(run.run_id);
                 const disabled = !isSelected && selected.size >= 4;
@@ -419,18 +435,18 @@ export const CompareView: React.FC = () => {
                     key={run.run_id}
                     onClick={() => !disabled && toggle(run.run_id)}
                     disabled={disabled}
-                    className={`w-full text-left rounded-lg border p-3 transition-colors ${
+                    className={`w-full rounded-lg border p-3 text-left transition-colors ${
                       isSelected
-                        ? 'border-indigo-500 bg-indigo-950/50'
+                        ? 'border-indigo-700/70 bg-indigo-950/40'
                         : disabled
-                        ? 'border-gray-800 bg-gray-900/40 opacity-40 cursor-not-allowed'
-                        : 'border-gray-800 bg-gray-900/60 hover:border-gray-600'
+                        ? 'cursor-not-allowed border-gray-800/70 bg-gray-900/30 opacity-40'
+                        : 'border-gray-800/70 bg-gray-900/40 hover:border-gray-700'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="text-xs font-medium text-gray-200 truncate">{run.idea}</p>
-                        <p className="text-[10px] font-mono text-gray-500 mt-0.5">#{run.run_id.slice(-8)}</p>
+                        <p className="truncate text-xs font-medium text-gray-200">{run.idea}</p>
+                        <p className="mt-0.5 font-mono text-[10px] text-gray-500">#{run.run_id.slice(-8)}</p>
                       </div>
                       <StatusBadge status={run.status} />
                     </div>
@@ -439,46 +455,51 @@ export const CompareView: React.FC = () => {
               })}
             </div>
 
-            <button
+            <Button
               onClick={compare}
               disabled={selected.size < 2 || loading}
-              className="w-full flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors"
+              variant="primary"
+              size="md"
+              className="w-full"
             >
               {loading ? (
-                <RefreshCw className="w-4 h-4 animate-spin" />
+                <RefreshCw className="h-4 w-4 animate-spin" />
               ) : (
-                <ChevronRight className="w-4 h-4" />
+                <ChevronRight className="h-4 w-4" />
               )}
-              {loading ? 'Comparing...' : `Compare ${selected.size} run${selected.size !== 1 ? 's' : ''}`}
-            </button>
+              {loading ? 'Comparing…' : `Compare ${selected.size} run${selected.size !== 1 ? 's' : ''}`}
+            </Button>
           </div>
 
           {/* Comparison table */}
           <div className="lg:col-span-2">
             {!comparison && !loading && (
-              <div className="h-full flex items-center justify-center rounded-xl border border-dashed border-gray-700 p-10 text-center text-gray-600">
+              <div className="flex h-full min-h-[260px] items-center justify-center rounded-xl border border-dashed border-gray-800 bg-gray-900/20 p-10 text-center">
                 <div>
-                  <BarChart2 className="w-10 h-10 mx-auto mb-3 opacity-30" />
-                  <p className="text-sm">Select 2–4 runs and click Compare</p>
+                  <BarChart2 className="mx-auto mb-3 h-8 w-8 text-gray-700" />
+                  <p className="text-sm text-gray-400">Select 2–4 runs to compare</p>
+                  <p className="mt-1 text-xs text-gray-600">
+                    Duration, tokens, cost, tests and debug iterations sit side by side.
+                  </p>
                 </div>
               </div>
             )}
 
             {comparison && selectedRuns.length >= 2 && (
-              <div className="overflow-x-auto rounded-xl border border-gray-800">
+              <div className="overflow-x-auto rounded-xl border border-gray-800/80 bg-gray-900/40">
                 <table className="w-full text-xs">
                   <thead>
-                    <tr className="bg-gray-900/80 border-b border-gray-800">
-                      <th className="px-4 py-3 text-left text-[11px] uppercase tracking-wider text-gray-500 font-semibold w-36">
+                    <tr className="border-b border-gray-800/80">
+                      <th className="w-36 px-4 py-3 text-left text-[11px] font-medium text-gray-500">
                         Metric
                       </th>
                       {selectedRuns.map((r) => (
                         <th
                           key={r.run_id}
-                          className="px-4 py-3 text-left text-[11px] uppercase tracking-wider text-indigo-400 font-semibold"
+                          className="px-4 py-3 text-left text-[11px] font-medium text-indigo-300"
                         >
                           #{r.run_id.slice(-8)}
-                          <span className="block text-gray-500 normal-case font-normal truncate max-w-[140px]">
+                          <span className="block max-w-[140px] truncate font-normal text-gray-500">
                             {r.idea}
                           </span>
                         </th>
@@ -502,18 +523,18 @@ export const CompareView: React.FC = () => {
                         : null;
 
                       return (
-                        <tr key={row.key} className="hover:bg-gray-900/30 transition-colors">
-                          <td className="px-4 py-2.5 text-gray-500 font-medium">{row.label}</td>
+                        <tr key={row.key} className="hover:bg-gray-800/25 transition-colors">
+                          <td className="px-4 py-2.5 font-medium text-gray-500">{row.label}</td>
                           {vals.map((v, i) => (
                             <td
                               key={i}
                               className={`px-4 py-2.5 font-mono ${
-                                bestIdx === i ? 'text-emerald-400 font-bold' : 'text-gray-300'
+                                bestIdx === i ? 'font-medium text-emerald-300' : 'text-gray-300'
                               }`}
                             >
                               {v}
                               {bestIdx === i && (
-                                <span className="ml-1 text-[9px] text-emerald-500">★</span>
+                                <span className="ml-1 text-[9px] text-emerald-500">best</span>
                               )}
                             </td>
                           ))}
@@ -522,8 +543,8 @@ export const CompareView: React.FC = () => {
                     })}
                   </tbody>
                 </table>
-                <div className="px-4 py-2 border-t border-gray-800 text-[10px] text-gray-600">
-                  ★ = best value for that metric
+                <div className="border-t border-gray-800/70 px-4 py-2 text-[10px] text-gray-600">
+                  "best" marks the strongest value for that metric.
                 </div>
               </div>
             )}

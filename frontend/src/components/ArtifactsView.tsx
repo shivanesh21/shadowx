@@ -287,13 +287,13 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ runId }) => {
   };
 
   return (
-    <div className="bg-gray-900/90 border border-gray-800 rounded-xl p-5 shadow-xl backdrop-blur-sm">
-      <div className="flex flex-col md:flex-row gap-5">
+    <div className="rounded-xl border border-gray-800/80 bg-gray-900/40 p-5">
+      <div className="flex flex-col gap-5 md:flex-row">
         {/* Left Sidebar: Artifact Selector */}
-        <div className="w-full md:w-64 shrink-0 space-y-2">
-          <div className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-2 flex items-center gap-1.5">
-            <FileBox className="w-4 h-4 text-indigo-400" />
-            <span>Stage Deliverables</span>
+        <div className="w-full shrink-0 space-y-2 md:w-64">
+          <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-gray-400">
+            <FileBox className="h-4 w-4 text-indigo-400/80" />
+            <span>Deliverables</span>
           </div>
 
           <div className="space-y-1.5">
@@ -304,27 +304,27 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ runId }) => {
                 <button
                   key={artifact.id}
                   onClick={() => setSelectedId(artifact.id)}
-                  className={`w-full text-left p-3 rounded-lg border transition-all flex items-center gap-3 ${
+                  className={`flex w-full items-center gap-3 rounded-lg border p-2.5 text-left transition-colors ${
                     isSelected
-                      ? 'border-indigo-500 bg-indigo-950/40 text-white shadow-lg shadow-indigo-500/10'
-                      : 'border-gray-800/80 bg-gray-950/50 text-gray-400 hover:border-gray-700 hover:text-gray-200'
+                      ? 'border-indigo-700/70 bg-indigo-950/40 text-white'
+                      : 'border-gray-800/70 bg-gray-950/40 text-gray-400 hover:border-gray-700 hover:text-gray-200'
                   }`}
                 >
                   <div
-                    className={`w-8 h-8 rounded-md flex items-center justify-center shrink-0 ${
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md ${
                       isSelected
                         ? 'bg-indigo-600 text-white'
-                        : 'bg-gray-900 text-gray-400 border border-gray-800'
+                        : 'border border-gray-800 bg-gray-900 text-gray-400'
                     }`}
                   >
-                    <Icon className="w-4 h-4" />
+                    <Icon className="h-4 w-4" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold truncate">
+                    <div className="truncate text-xs font-medium">
                       {artifact.label}
                     </div>
-                    <div className="text-[10px] text-gray-500 font-mono truncate">
-                      {artifact.role} • {artifact.stage}
+                    <div className="truncate font-mono text-[10px] text-gray-500">
+                      {artifact.role} · {artifact.stage}
                     </div>
                   </div>
                 </button>

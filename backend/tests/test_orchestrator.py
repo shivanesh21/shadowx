@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from pipeline.orchestrator import (
+    BudgetConfig,
     Stage,
     RunContext,
     Orchestrator,
@@ -604,12 +605,115 @@ def test_tester_debugger_loop_limit_reached(tmp_path: Path):
         run_id="run_limit_test",
         llm=provider,
         base_dir=tmp_path,
+        budget=BudgetConfig(max_debug_iterations=2),
         enable_cli_renderer=False,
     )
 
     success = orchestrator.execute_pipeline()
     assert success is False
     assert orchestrator.context.get_stage() == Stage.FAILED
+
+
+def test_tester_debugger_loop_unlimited_by_default(tmp_path: Path):
+    """Verify that by default (max_debug_iterations=None), the agent can debug >4 times until tests pass."""
+    req_json = json.dumps({
+        "project_name": "App",
+        "summary": "App",
+        "user_stories": [{"id": "US-1", "role": "User", "action": "run", "benefit": "ok"}],
+        "functional_requirements": ["f1"],
+        "acceptance_criteria": {"AC-1": "test passes"},
+    })
+    design_json = json.dumps({
+        "project_name": "App",
+        "tech_stack": ["Python"],
+        "modules": [{"file_path": "src/app.py", "description": "app", "interfaces": []}],
+        "mermaid_diagram": "flowchart TD\n  A-->B",
+        "ac_mapping": {"AC-1": ["src/app.py"]},
+    })
+
+    test_code = "from src.app import check\ndef test_ac1_check(): assert check() is True\n"
+    failing_report = lambda msg: json.dumps({
+        "passed": 0,
+        "failed": 1,
+        "errors": 0,
+        "ac_coverage": {"AC-1": "test_ac1_check"},
+        "failures": {"test_ac1_check": msg},
+    })
+    passing_report = json.dumps({
+        "passed": 1,
+        "failed": 0,
+        "errors": 0,
+        "ac_coverage": {"AC-1": "test_ac1_check"},
+        "failures": {},
+    })
+
+    provider = FakeLLMProvider()
+    # Analyst, Architect, Developer
+    provider.queue_response(LLMResponse(function_calls=[
+        FunctionCallData(name="write_file", args={"path": "docs/requirements.md", "content": "# R"}),
+        FunctionCallData(name="write_file", args={"path": "docs/requirements.json", "content": req_json}),
+        FunctionCallData(name="finish", args={"summary": "A"}),
+    ]))
+    provider.queue_response(LLMResponse(function_calls=[
+        FunctionCallData(name="write_file", args={"path": "docs/design.md", "content": "# D"}),
+        FunctionCallData(name="write_file", args={"path": "docs/design.json", "content": design_json}),
+        FunctionCallData(name="finish", args={"summary": "D"}),
+    ]))
+    provider.queue_response(LLMResponse(function_calls=[
+        FunctionCallData(name="write_file", args={"path": "src/app.py", "content": "def check(): return False\n"}),
+        FunctionCallData(name="finish", args={"summary": "Dev"}),
+    ]))
+
+    # 5 distinct failing test-debug cycles before passing on iteration 6
+    for i in range(5):
+        provider.queue_response(LLMResponse(function_calls=[
+            FunctionCallData(name="write_file", args={"path": "tests/test_app.py", "content": test_code}),
+            FunctionCallData(name="run_tests", args={"test_path": "tests"}),
+            FunctionCallData(name="write_file", args={"path": "test_report.json", "content": failing_report(f"distinct_err_{i}")}),
+            FunctionCallData(name="finish", args={"summary": f"Fail {i}"}),
+        ]))
+        if i < 4:
+            provider.queue_response(LLMResponse(function_calls=[
+                FunctionCallData(name="finish", args={"summary": f"Debug {i}"}),
+            ]))
+        else:
+            provider.queue_response(LLMResponse(function_calls=[
+                FunctionCallData(name="edit_file", args={
+                    "path": "src/app.py",
+                    "old_text": "def check(): return False",
+                    "new_text": "def check(): return True",
+                }),
+                FunctionCallData(name="finish", args={"summary": "Fixed check()"}),
+            ]))
+
+    # Iteration 6: re-test & pass
+    provider.queue_response(LLMResponse(function_calls=[
+        FunctionCallData(name="run_tests", args={"test_path": "tests"}),
+        FunctionCallData(name="write_file", args={"path": "test_report.json", "content": passing_report}),
+        FunctionCallData(name="finish", args={"summary": "Passed"}),
+    ]))
+    # Review & Docs
+    provider.queue_response(LLMResponse(function_calls=[
+        FunctionCallData(name="write_file", args={"path": "docs/review.md", "content": "| AC-1 | test | src/app.py | PASS |"}),
+        FunctionCallData(name="finish", args={"summary": "Reviewed"}),
+    ]))
+    provider.queue_response(LLMResponse(function_calls=[
+        FunctionCallData(name="write_file", args={"path": "README.md", "content": "# App"}),
+        FunctionCallData(name="finish", args={"summary": "Docs"}),
+    ]))
+
+    orchestrator = Orchestrator(
+        idea="Build an App",
+        run_id="run_unlimited_debug_test",
+        llm=provider,
+        base_dir=tmp_path,
+        enable_cli_renderer=False,
+    )
+
+    assert orchestrator.budget.max_debug_iterations is None
+    success = orchestrator.execute_pipeline()
+    assert success is True
+    assert orchestrator.context.get_stage() == Stage.DONE
 
 
 def test_agent_repetitive_tool_call_guard():

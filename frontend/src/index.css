@@ -3,26 +3,126 @@
 @tailwind utilities;
 
 @layer base {
-  body {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  html {
+    color-scheme: dark;
   }
-  code, pre {
-    font-family: 'Fira Code', monospace;
+
+  body {
+    @apply bg-gray-950 text-gray-100 font-sans antialiased;
+    /* Metrics, tables and counters line up when digits share a width. */
+    font-variant-numeric: tabular-nums;
+  }
+
+  code,
+  pre,
+  kbd {
+    @apply font-mono;
+  }
+
+  /* One visible focus treatment everywhere, including on dark panels. */
+  :focus-visible {
+    outline: 2px solid theme('colors.indigo.400');
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  ::selection {
+    background: theme('colors.indigo.500 / 35%');
   }
 }
 
-/* Custom sleek scrollbars */
+@layer components {
+  /* Page-level surface used by panels, to avoid a card inside a card. */
+  .surface {
+    @apply bg-gray-900/70 border border-gray-800/80;
+  }
+
+  .surface-flat {
+    @apply bg-gray-900/40 border border-gray-800/60;
+  }
+}
+
+/* Form controls: native dark styling is too loud against these surfaces. */
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 9999px;
+  background: #232A37;
+  outline-offset: 6px;
+}
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #818CF8;
+  border: 2px solid #0B0E14;
+  box-shadow: 0 0 0 1px #4F46E5;
+  cursor: pointer;
+}
+input[type='range']::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #818CF8;
+  border: 2px solid #0B0E14;
+  box-shadow: 0 0 0 1px #4F46E5;
+  cursor: pointer;
+}
+
+input[type='checkbox'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border: 1px solid #3F4A5C;
+  border-radius: 4px;
+  background: #0B0E14;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+input[type='checkbox']:hover {
+  border-color: #4C5669;
+}
+input[type='checkbox']:checked {
+  border-color: #6366F1;
+  background-color: #4F46E5;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
+  background-size: 11px 11px;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+/* Quiet scrollbars: present, never louder than the content. */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: rgba(17, 24, 39, 0.5);
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(75, 85, 99, 0.6);
+  background: rgba(104, 116, 138, 0.35);
   border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(107, 114, 128, 0.9);
+  background: rgba(141, 153, 172, 0.6);
+  background-clip: content-box;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
 }

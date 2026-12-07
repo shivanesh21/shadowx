@@ -33,39 +33,37 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
   const latestMessage = messages.length > 0 ? messages[messages.length - 1] : null;
 
   return (
-    <div className="bg-gray-900/90 border border-gray-800 rounded-xl p-5 shadow-xl backdrop-blur-sm flex flex-col h-[520px]">
+    <div className="flex h-[560px] flex-col rounded-xl border border-gray-800/80 bg-gray-900/40">
       {/* Header */}
-      <div className="flex items-center justify-between pb-3 border-b border-gray-800 mb-3">
+      <div className="flex items-center justify-between border-b border-gray-800/80 px-5 py-3.5">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-indigo-900/60 border border-indigo-700/50 flex items-center justify-center text-indigo-400">
-            <Bot className="w-4 h-4" />
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-indigo-800/60 bg-indigo-950/50 text-indigo-300">
+            <Bot className="h-4 w-4" />
           </div>
-          <div>
-            <div className="text-xs text-gray-400 uppercase font-semibold">
-              Active Agent
-            </div>
-            <div className="text-sm font-bold text-white flex items-center gap-1.5">
-              <span>{currentRole || 'Orchestrator'}</span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+          <div className="min-w-0">
+            <p className="text-[11px] text-gray-500">Active agent</p>
+            <div className="flex items-center gap-1.5 text-sm font-medium text-white">
+              <span className="truncate">{currentRole || 'Orchestrator'}</span>
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
             </div>
           </div>
         </div>
 
-        <div className="text-xs text-gray-500 font-mono">
+        <span className="shrink-0 font-mono text-[11px] text-gray-500">
           {tools.length} tool calls
-        </div>
+        </span>
       </div>
 
       {/* Stream & History */}
-      <div className="flex-1 overflow-y-auto space-y-4 pr-1">
+      <div className="flex-1 space-y-4 overflow-y-auto p-3">
         {/* Current / Latest Agent Thought Bubble */}
         {latestMessage && (
-          <div className="p-3.5 rounded-lg bg-indigo-950/40 border border-indigo-800/40 text-sm">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-300 mb-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-              <span>{latestMessage.agent_name} commentary</span>
+          <div className="rounded-lg border border-indigo-900/60 bg-indigo-950/30 p-3.5">
+            <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-indigo-300">
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>{latestMessage.agent_name}</span>
             </div>
-            <p className="text-xs text-gray-200 leading-relaxed font-sans whitespace-pre-wrap">
+            <p className="whitespace-pre-wrap text-xs leading-relaxed text-gray-200">
               {latestMessage.content}
             </p>
           </div>
@@ -73,14 +71,14 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
 
         {/* Collapsible Tool Call Log */}
         <div>
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-2 flex items-center gap-1.5">
-            <Terminal className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Tool Executions & Results</span>
+          <div className="mb-2 flex items-center gap-1.5 px-2 text-[11px] font-medium text-gray-500">
+            <Terminal className="h-3.5 w-3.5 text-cyan-400/80" />
+            <span>Tool executions</span>
           </div>
 
           {tools.length === 0 ? (
-            <div className="text-center py-8 text-xs text-gray-500">
-              No tool calls yet. Waiting for stage execution...
+            <div className="py-10 text-center text-xs text-gray-600">
+              No tool calls recorded for this run yet.
             </div>
           ) : (
             <div className="space-y-2">
@@ -92,53 +90,51 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                 return (
                   <div
                     key={idx}
-                    className="rounded-lg border border-gray-800 bg-gray-950/70 overflow-hidden text-xs"
+                    className="overflow-hidden rounded-lg border border-gray-800/80 bg-gray-950/50 text-xs"
                   >
                     {/* Tool Bar Header */}
                     <button
                       onClick={() => toggleTool(idx)}
-                      className="w-full px-3 py-2 flex items-center justify-between text-left hover:bg-gray-900/60 transition-colors"
+                      className="flex w-full items-center justify-between px-3 py-2 text-left transition-colors hover:bg-gray-900/60"
                     >
-                      <div className="flex items-center gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
                         {isExpanded ? (
-                          <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
+                          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-gray-500" />
                         ) : (
-                          <ChevronRight className="w-3.5 h-3.5 text-gray-400" />
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-gray-500" />
                         )}
-                        <span className="font-mono font-semibold text-cyan-300">
+                        <span className="truncate font-mono text-cyan-300">
                           {item.call.tool_name}()
                         </span>
                         {item.call.agent_name && (
-                          <span className="text-[10px] text-gray-500 px-1.5 py-0.5 rounded bg-gray-900 border border-gray-800">
+                          <span className="shrink-0 rounded border border-gray-800 bg-gray-900 px-1.5 py-0.5 text-[10px] text-gray-500">
                             {item.call.agent_name}
                           </span>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex shrink-0 items-center gap-2">
                         {hasResult ? (
                           isError ? (
                             <span className="flex items-center gap-1 text-[11px] text-rose-400">
-                              <XCircle className="w-3.5 h-3.5" /> Error
+                              <XCircle className="h-3.5 w-3.5" /> Error
                             </span>
                           ) : (
                             <span className="flex items-center gap-1 text-[11px] text-emerald-400">
-                              <CheckCircle className="w-3.5 h-3.5" /> OK
+                              <CheckCircle className="h-3.5 w-3.5" /> OK
                             </span>
                           )
                         ) : (
-                          <span className="text-[11px] text-amber-400">Running...</span>
+                          <span className="text-[11px] text-amber-400">Running…</span>
                         )}
                       </div>
                     </button>
 
                     {/* Expanded details */}
                     {isExpanded && (
-                      <div className="p-3 border-t border-gray-800/80 bg-black/40 font-mono text-[11px] space-y-2">
+                      <div className="space-y-2 border-t border-gray-800/80 bg-black/30 p-3 font-mono text-[11px]">
                         <div>
-                          <div className="text-[10px] text-gray-500 uppercase font-bold mb-1">
-                            Arguments:
-                          </div>
+                          <div className="mb-1 text-[10px] text-gray-500">Arguments</div>
                           <pre className="p-2 rounded bg-gray-950 text-gray-300 overflow-x-auto whitespace-pre-wrap">
                             {JSON.stringify(item.call.arguments, null, 2)}
                           </pre>
@@ -146,9 +142,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
 
                         {item.result && (
                           <div>
-                            <div className="text-[10px] text-gray-500 uppercase font-bold mb-1">
-                              Result:
-                            </div>
+                            <div className="mb-1 text-[10px] text-gray-500">Result</div>
                             <pre className="p-2 rounded bg-gray-950 text-emerald-300 overflow-x-auto max-h-40 whitespace-pre-wrap">
                               {typeof item.result.result === 'string'
                                 ? item.result.result

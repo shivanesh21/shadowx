@@ -13,6 +13,7 @@ import { HistoryView } from './components/HistoryView';
 import { MetricsDashboard } from './components/MetricsDashboard';
 import { CompareView } from './components/CompareView';
 import { ReplayControls } from './components/ReplayControls';
+import { Button, EmptyState, StatusPill } from './components/ui';
 import {
   RunState,
   FactoryEvent,
@@ -119,7 +120,11 @@ export const App: React.FC = () => {
       } else if (ev.event_type === 'stage_finished') {
         st.current_stage = (ev as any).stage;
       } else if (ev.event_type === 'run_finished') {
-        st.status = ((ev as any).status || 'done').toLowerCase() as any;
+        const finalStatus = String((ev as any).status || 'done').toLowerCase();
+        st.status = (finalStatus === 'success' || finalStatus === 'completed'
+          ? 'done'
+          : finalStatus) as any;
+        st.current_stage = 'DONE' as StageName;
         if ((ev as any).total_tokens) st.tokens = (ev as any).total_tokens;
         if ((ev as any).total_cost_usd !== undefined) st.cost_usd = (ev as any).total_cost_usd;
       } else if (ev.event_type === 'agent_message') {
@@ -203,6 +208,34 @@ export const App: React.FC = () => {
       }
     } catch (err: any) {
       alert(`Could not load replay events: ${err.message}`);
+    }
+  };
+
+  const handleOpenRun = async (selectedRun: RunState) => {
+    // A finished run has no live stream, so replay its saved events once to
+    // populate the agent panel, timeline, diffs and test history.
+    if (unsubscribeRef.current) {
+      unsubscribeRef.current();
+      unsubscribeRef.current = null;
+    }
+    setIsReplaying(false);
+
+    let full = selectedRun;
+    try {
+      full = await fetchRun(selectedRun.run_id);
+    } catch {
+      // Keep the summary row if the detail endpoint is unavailable.
+    }
+
+    setActiveView('run');
+    setActiveTab('artifacts');
+
+    try {
+      const raw = await fetchRawEvents(full.run_id);
+      fullReplayRunRef.current = full;
+      applyReplaySlice(raw, full);
+    } catch {
+      setRunState(full);
     }
   };
 
@@ -463,7 +496,7 @@ export const App: React.FC = () => {
         onCancel={handleCancelRun}
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <main className="mx-auto w-full max-w-[1360px] flex-1 px-4 pb-16 pt-7 sm:px-6">
         {activeView === 'launch' && (
           <LaunchScreen
             onStart={handleStartRun}
@@ -504,39 +537,58 @@ export const App: React.FC = () => {
             )}
 
             {/* Run Overview Bar */}
-            <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4 flex items-center justify-between flex-wrap gap-4">
-              <div>
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 block mb-0.5">
-                  Product Goal
-                </span>
-                <p className="text-sm font-semibold text-white">
-                  "{runState.idea}"
+            <div className="flex flex-col gap-4 rounded-xl border border-gray-800/80 bg-gray-900/50 p-5 lg:flex-row lg:items-start lg:justify-between">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <StatusPill status={runState.status} compact />
+                  <span className="font-mono text-[11px] text-gray-500">
+                    #{runState.run_id.slice(-8)}
+                  </span>
+                  {runState.status !== 'done' && (
+                    <>
+                      <span className="text-gray-700">/</span>
+                      <span className="font-mono text-[11px] uppercase tracking-wide text-gray-500">
+                        {runState.current_stage}
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <p className="mt-2.5 line-clamp-2 max-w-3xl text-[15px] font-medium leading-snug text-gray-100">
+                  {runState.idea}
                 </p>
+
                 {runState.exported_path && (
-                  <p className="text-[11px] text-emerald-400 font-mono mt-1 flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>Exported to: {runState.exported_path} (run launch.bat)</span>
+                  <p className="mt-2 flex items-start gap-1.5 text-[11px] text-emerald-400/90">
+                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span className="break-all font-mono">{runState.exported_path}</span>
                   </p>
                 )}
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:justify-end">
                 <button
                   onClick={handleExportRun}
                   disabled={isExporting || runState.status === 'running'}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-950/60 hover:bg-cyan-900/50 text-cyan-300 border border-cyan-700/60 flex items-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="flex items-center gap-1.5 rounded-lg border border-cyan-800/60 bg-cyan-950/40 px-3 py-1.5 text-xs font-medium text-cyan-300 transition-colors hover:bg-cyan-900/40 disabled:cursor-not-allowed disabled:opacity-40"
                   title="Export app folder and launch.bat to Desktop/shadowx-apps (or configured folder)"
                 >
-                  <FolderOutput className="w-3.5 h-3.5" />
-                  <span>{isExporting ? 'Exporting...' : runState.exported_path ? 'Re-export App' : 'Export to Folder'}</span>
+                  <FolderOutput className="h-3.5 w-3.5" />
+                  <span>
+                    {isExporting
+                      ? 'Exporting…'
+                      : runState.exported_path
+                      ? 'Re-export app'
+                      : 'Export app'}
+                  </span>
                 </button>
 
                 <a
                   href={getZipDownloadUrl(runState.run_id)}
                   download
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-700 flex items-center gap-1.5 transition-colors"
+                  className="flex items-center gap-1.5 rounded-lg border border-gray-700/80 bg-gray-800/70 px-3 py-1.5 text-xs font-medium text-gray-200 transition-colors hover:bg-gray-800"
                 >
-                  <Download className="w-3.5 h-3.5 text-cyan-400" />
+                  <Download className="h-3.5 w-3.5 text-gray-400" />
                   <span>Download ZIP</span>
                 </a>
 
@@ -544,10 +596,10 @@ export const App: React.FC = () => {
                   <button
                     onClick={handleCancelRun}
                     disabled={isCancelling}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-rose-300 bg-rose-950/60 border border-rose-800/60 hover:bg-rose-900/40 flex items-center gap-1.5 transition-colors"
+                    className="flex items-center gap-1.5 rounded-lg border border-rose-800/70 bg-rose-950/40 px-3 py-1.5 text-xs font-medium text-rose-300 transition-colors hover:bg-rose-900/40 disabled:opacity-50"
                   >
-                    <Octagon className="w-3.5 h-3.5" />
-                    <span>{isCancelling ? 'Cancelling...' : 'Cancel Run'}</span>
+                    <Octagon className="h-3.5 w-3.5" />
+                    <span>{isCancelling ? 'Cancelling…' : 'Cancel run'}</span>
                   </button>
                 )}
 
@@ -555,22 +607,23 @@ export const App: React.FC = () => {
                   <button
                     onClick={handleResumeRun}
                     disabled={isResuming}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-emerald-300 bg-emerald-950/60 border border-emerald-800/60 hover:bg-emerald-900/40 flex items-center gap-1.5 transition-colors"
+                    className="flex items-center gap-1.5 rounded-lg border border-emerald-800/70 bg-emerald-950/40 px-3 py-1.5 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-900/40 disabled:opacity-50"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>{isResuming ? 'Resuming...' : 'Resume Run'}</span>
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>{isResuming ? 'Resuming…' : 'Resume run'}</span>
                   </button>
                 )}
 
                 <button
                   onClick={() => setActiveView('launch')}
-                  className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-indigo-300 bg-indigo-950/60 border border-indigo-800/60 hover:bg-indigo-900/40 flex items-center gap-1.5 transition-colors"
+                  className="flex items-center gap-1.5 rounded-lg border border-indigo-800/70 bg-indigo-950/40 px-3 py-1.5 text-xs font-medium text-indigo-300 transition-colors hover:bg-indigo-900/40"
                 >
-                  <Play className="w-3.5 h-3.5" />
-                  <span>New Run</span>
+                  <Play className="h-3.5 w-3.5" />
+                  <span>New run</span>
                 </button>
               </div>
             </div>
+
 
             {/* Failure banner: say why the run stopped and that it is resumable. */}
             {runState.status === 'failed' && (resumeError || runState.error) && (
@@ -593,65 +646,32 @@ export const App: React.FC = () => {
               currentStage={runState.current_stage as StageName}
               status={runState.status}
               debugIteration={debugIteration}
-              maxIterations={4}
             />
 
             {/* Sub-tab Navigation */}
-            <div className="flex items-center gap-2 border-b border-gray-800 pb-2">
-              <button
-                onClick={() => setActiveTab('overview')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${activeTab === 'overview'
-                    ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20'
-                    : 'bg-gray-900 text-gray-400 hover:text-white'
+            <div className="-mb-px flex items-center gap-1 overflow-x-auto border-b border-gray-800">
+              {(
+                [
+                  ['overview', 'Overview', Activity],
+                  ['artifacts', 'Artifacts', FileText],
+                  ['code', 'Code', Code2],
+                  ['tests', 'Tests', ShieldCheck],
+                  ['traceability', 'Traceability', FileCheck],
+                ] as const
+              ).map(([id, label, Icon]) => (
+                <button
+                  key={id}
+                  onClick={() => setActiveTab(id)}
+                  className={`flex shrink-0 items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-xs font-medium transition-colors ${
+                    activeTab === id
+                      ? 'border-indigo-500 text-white'
+                      : 'border-transparent text-gray-500 hover:border-gray-700 hover:text-gray-300'
                   }`}
-              >
-                <Activity className="w-3.5 h-3.5" />
-                <span>Overview & Stream</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab('artifacts')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${activeTab === 'artifacts'
-                    ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20'
-                    : 'bg-gray-900 text-gray-400 hover:text-white'
-                  }`}
-              >
-                <FileText className="w-3.5 h-3.5" />
-                <span>Rendered Artifacts</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab('code')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${activeTab === 'code'
-                    ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20'
-                    : 'bg-gray-900 text-gray-400 hover:text-white'
-                  }`}
-              >
-                <Code2 className="w-3.5 h-3.5" />
-                <span>Code & Diffs</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab('tests')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${activeTab === 'tests'
-                    ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20'
-                    : 'bg-gray-900 text-gray-400 hover:text-white'
-                  }`}
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Acceptance Tests</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab('traceability')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${activeTab === 'traceability'
-                    ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20'
-                    : 'bg-gray-900 text-gray-400 hover:text-white'
-                  }`}
-              >
-                <FileCheck className="w-3.5 h-3.5" />
-                <span>Traceability Matrix</span>
-              </button>
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {label}
+                </button>
+              ))}
             </div>
 
             {/* Tab Panes */}
@@ -689,42 +709,27 @@ export const App: React.FC = () => {
         )}
 
         {activeView === 'run' && !runState && (
-          <div className="rounded-xl border border-dashed border-gray-800 p-12 text-center text-gray-500 max-w-md mx-auto my-12">
-            <Activity className="w-10 h-10 mx-auto mb-3 opacity-30 text-indigo-400" />
-            <h3 className="text-base font-semibold text-gray-300">No Active Run Selected</h3>
-            <p className="text-xs text-gray-500 mt-1 mb-4">
-              Select a previous run from History to inspect its artifacts, or start a new run from Launch.
-            </p>
-            <div className="flex items-center justify-center gap-2">
-              <button
-                onClick={() => setActiveView('launch')}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition-colors"
-              >
-                Launch New Run
-              </button>
-              <button
-                onClick={() => setActiveView('history')}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 hover:bg-gray-700 text-gray-300 transition-colors"
-              >
-                View History
-              </button>
-            </div>
-          </div>
+          <EmptyState
+            icon={Activity}
+            title="No run selected"
+            description="Pick a finished run from History to inspect its artifacts, or start a new one from Launch."
+            className="mx-auto my-10 max-w-lg"
+            action={
+              <div className="flex items-center justify-center gap-2">
+                <Button variant="primary" size="md" onClick={() => setActiveView('launch')}>
+                  Start a run
+                </Button>
+                <Button size="md" onClick={() => setActiveView('history')}>
+                  Open history
+                </Button>
+              </div>
+            }
+          />
         )}
 
         {activeView === 'history' && (
           <HistoryView
-            onViewRun={async (selectedRun) => {
-              try {
-                const fullRun = await fetchRun(selectedRun.run_id);
-                setRunState(fullRun);
-              } catch {
-                setRunState(selectedRun);
-              }
-              setIsReplaying(false);
-              setActiveView('run');
-              setActiveTab('artifacts');
-            }}
+            onViewRun={handleOpenRun}
             onReplayRun={(selectedRun) => {
               handleStartReplay(selectedRun, true);
             }}

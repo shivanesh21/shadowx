@@ -86,7 +86,7 @@ class BudgetConfig:
     # LLM turns per stage (not LangGraph steps): 4 is enough for one batched write
     # turn, one verification turn and two concluding turns.
     max_steps_per_stage: int = 4
-    max_debug_iterations: int = 2
+    max_debug_iterations: Optional[int] = None
     complexity: str = "medium"
     scope_prompt: str = ""
     stage_deadlines_s: dict[str, float] = field(
@@ -1124,11 +1124,17 @@ class Orchestrator:
         present |= {p.name for p in workspace.iterdir() if p.is_dir()}
         return all(name not in present for name in missing)
 
-    def run_testing_debugging_loop(self, max_iterations: int = 4) -> bool:
+    def run_testing_debugging_loop(self, max_iterations: Optional[int] = None) -> bool:
         failure_signature_history: list[str] = []
         escalated_to_developer = False
+        limit = max_iterations if (max_iterations is not None and max_iterations > 0) else None
 
-        for iteration in range(1, max_iterations + 1):
+        iteration = 0
+        while limit is None or iteration < limit:
+            iteration += 1
+            if self.cancel_callback and self.cancel_callback():
+                return False
+
             ok, reason = self._check_budget()
             if not ok:
                 self.context.update_stage(Stage.FAILED, {"reason": reason})
@@ -1139,8 +1145,8 @@ class Orchestrator:
             if passed:
                 return True
 
-            if iteration == max_iterations:
-                err_msg = f"Testing-Debugging loop exceeded {max_iterations} iterations without all tests passing."
+            if limit is not None and iteration == limit:
+                err_msg = f"Testing-Debugging loop exceeded {limit} iterations without all tests passing."
                 self.context.update_stage(Stage.FAILED, {"reason": err_msg})
                 self.event_bus.emit(ErrorEvent(run_id=self.run_id, message=err_msg))
                 return False
@@ -1479,6 +1485,10 @@ class Orchestrator:
                 # Run stage (recovers once from an upstream capacity spike)
                 success, failure_details = self._run_stage_with_recovery(stage_enum, stage_fn)
                 if not success:
+                    if self.cancel_callback and self.cancel_callback():
+                        self.context.update_stage(Stage.CANCELLED)
+                        self.event_bus.emit(RunFinished(run_id=self.run_id, status="cancelled"))
+                        return False
                     self.context.update_stage(Stage.FAILED, failure_details or None)
                     self.event_bus.emit(
                         RunFinished(

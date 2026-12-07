@@ -8,6 +8,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { FactoryEvent, EventType } from '../types';
+import { fmtClock, fmtCost, fmtCount, fmtMs } from '../lib/format';
 
 interface EventTimelineProps {
   events: FactoryEvent[];
@@ -89,7 +90,7 @@ export const EventTimeline: React.FC<EventTimelineProps> = ({ events }) => {
       case 'run_finished':
         return (
           <span>
-            Run finished with status: <strong className="text-emerald-400 uppercase">{ev.status}</strong> (Tokens: {ev.total_tokens || 0})
+            Run finished with status: <strong className="text-emerald-400 uppercase">{ev.status}</strong> ({fmtCount(ev.total_tokens || 0)} tokens)
           </span>
         );
       case 'agent_message':
@@ -139,9 +140,9 @@ export const EventTimeline: React.FC<EventTimelineProps> = ({ events }) => {
       case 'llm_call':
         return (
           <span>
-            LLM call <span className="text-indigo-400 font-mono text-xs">({ev.model || 'model'})</span>: {ev.total_tokens || 0} tokens ({ev.latency_ms || 0}ms)
+            LLM call <span className="text-indigo-400 font-mono text-xs">({ev.model || 'model'})</span>: {fmtCount(ev.total_tokens || 0)} tokens in {fmtMs(ev.latency_ms)}
             {ev.cost_usd !== undefined && ev.cost_usd > 0 && (
-              <span className="text-emerald-400 ml-1 font-mono text-xs">(${ev.cost_usd.toFixed(4)})</span>
+              <span className="text-emerald-400 ml-1 font-mono text-xs">({fmtCost(ev.cost_usd)})</span>
             )}
           </span>
         );
@@ -153,27 +154,27 @@ export const EventTimeline: React.FC<EventTimelineProps> = ({ events }) => {
   };
 
   return (
-    <div className="bg-gray-900/90 border border-gray-800 rounded-xl p-5 shadow-xl backdrop-blur-sm flex flex-col h-[520px]">
+    <div className="flex h-[560px] flex-col rounded-xl border border-gray-800/80 bg-gray-900/40">
       {/* Header and Filter pills */}
-      <div className="pb-3 border-b border-gray-800 mb-3 flex items-center justify-between flex-wrap gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-800/80 px-5 py-3.5">
         <div className="flex items-center gap-2">
-          <Activity className="w-4 h-4 text-indigo-400" />
-          <h3 className="text-sm font-bold text-white uppercase tracking-wider">
-            Live Event Stream
-          </h3>
-          <span className="text-xs text-gray-500 font-mono">({events.length})</span>
+          <Activity className="h-4 w-4 text-indigo-400" />
+          <h3 className="text-sm font-medium text-white">Event stream</h3>
+          <span className="rounded border border-gray-800 bg-gray-950 px-1.5 py-0.5 font-mono text-[10px] text-gray-500">
+            {events.length}
+          </span>
         </div>
 
         {/* Filter pills */}
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5 rounded-md border border-gray-800/80 bg-gray-950/60 p-0.5">
           {(['ALL', 'STAGE', 'AGENT', 'TOOL', 'FILE', 'TEST'] as FilterCategory[]).map((cat) => (
             <button
               key={cat}
               onClick={() => setFilter(cat)}
-              className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors ${
+              className={`rounded px-1.5 py-1 text-[10px] font-medium transition-colors ${
                 filter === cat
-                  ? 'bg-indigo-600 text-white'
-                  : 'bg-gray-950 text-gray-400 hover:text-gray-200'
+                  ? 'bg-gray-800 text-white'
+                  : 'text-gray-500 hover:text-gray-300'
               }`}
             >
               {cat}
@@ -183,40 +184,38 @@ export const EventTimeline: React.FC<EventTimelineProps> = ({ events }) => {
       </div>
 
       {/* Events List */}
-      <div className="flex-1 overflow-y-auto space-y-2 pr-1 font-mono text-xs">
+      <div className="flex-1 space-y-1.5 overflow-y-auto p-3 font-mono text-xs">
         {filteredEvents.length === 0 ? (
-          <div className="text-center py-12 text-gray-500">
-            No events recorded yet.
+          <div className="py-14 text-center text-gray-600">
+            No events of this kind yet.
           </div>
         ) : (
           filteredEvents.map((ev, idx) => {
             const badge = getEventBadge(ev.event_type);
             const Icon = badge.icon;
-            const timeStr = ev.timestamp
-              ? new Date(ev.timestamp * 1000).toLocaleTimeString()
-              : '';
+            const timeStr = fmtClock(ev.timestamp);
 
             return (
               <div
                 key={idx}
-                className="p-2.5 rounded-lg bg-gray-950/70 border border-gray-800/80 flex items-start gap-2.5 hover:border-gray-700 transition-colors"
+                className="flex items-start gap-2.5 rounded-lg border border-transparent px-2.5 py-2 transition-colors hover:border-gray-800/80 hover:bg-gray-950/50"
               >
                 <div
-                  className={`w-6 h-6 rounded flex items-center justify-center shrink-0 border ${badge.color}`}
+                  className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded border ${badge.color}`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
+                  <Icon className="h-3.5 w-3.5" />
                 </div>
 
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-2 mb-0.5">
-                    <span className="text-[10px] font-bold uppercase text-gray-400">
-                      {ev.event_type.replace('_', ' ')}
+                <div className="min-w-0 flex-1">
+                  <div className="mb-0.5 flex items-baseline justify-between gap-2">
+                    <span className="text-[10px] font-medium uppercase tracking-wide text-gray-500">
+                      {ev.event_type.replace(/_/g, ' ')}
                     </span>
                     {timeStr && (
-                      <span className="text-[10px] text-gray-600">{timeStr}</span>
+                      <span className="shrink-0 text-[10px] text-gray-600">{timeStr}</span>
                     )}
                   </div>
-                  <div className="text-gray-300 leading-snug break-words">
+                  <div className="break-words leading-snug text-gray-300">
                     {renderEventDetails(ev)}
                   </div>
                 </div>
